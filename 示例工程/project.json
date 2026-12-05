@@ -1,0 +1,516 @@
+{
+  "schema_version": 1,
+  "project": {
+    "name": "示例工程",
+    "created": "2026-10-23",
+    "engine": "V9.8"
+  },
+  "system": {
+    "design_peak_load_kw": 1550.0,
+    "chiller_chw_pump_link": "一对一配套",
+    "chiller_cw_pump_link": "公共母管自由组合",
+    "chiller_tower_link": "公共母管自由组合",
+    "chw_supply_min_c": 7,
+    "chw_supply_max_c": 9,
+    "cw_inlet_min_c": 20,
+    "cw_inlet_max_c": 38,
+    "chw_delta_min_c": 3,
+    "chw_delta_max_c": 5,
+    "cw_delta_min_c": 3,
+    "cw_delta_max_c": 5,
+    "chw_design_flow_m3h": 247.318,
+    "chw_design_head_m": 25.0,
+    "chw_pressure_setpoint_kpa": 49.03325,
+    "cw_design_flow_m3h": 312.398,
+    "cw_design_head_m": 22,
+    "cw_static_head_m": 7.0,
+    "chw_bypass_allowed": "是",
+    "chw_bypass_max_percent": 50,
+    "cw_bypass_allowed": "否",
+    "cw_bypass_max_percent": null,
+    "startup_reference_hours": 0.25,
+    "min_on_hours": 0.25,
+    "min_off_hours": 0.25,
+    "water_density_kg_m3": 1000,
+    "air_density_kg_m3": 1.2,
+    "flow_model_alpha": 0.32,
+    "terminal_resistance_m": 5.0,
+    "network_resistance_m": 5.0,
+    "plant_resistance_m": 15.0,
+    "pressure_setpoint_kind": "最不利末端",
+    "pressure_setpoint_m": 5.0
+  },
+  "control": {
+    "M1": {
+      "chw_flow_mode": "负荷-流量模型",
+      "chw_delta_c": null,
+      "cw_delta_c": 5,
+      "cw_inlet_rule": "湿球温度+最小逼近度",
+      "chw_supply_rule": "负荷-温度规则",
+      "chw_supply_fixed_c": null
+    },
+    "M2": {
+      "chw_flow_mode": "负荷-流量模型",
+      "chw_delta_c": null,
+      "cw_delta_c": 5,
+      "cw_inlet_rule": "湿球温度+最小逼近度",
+      "chw_supply_rule": "负荷-温度规则",
+      "chw_supply_fixed_c": null
+    },
+    "M3": {
+      "chw_flow_mode": "负荷-流量模型",
+      "chw_delta_c": null,
+      "cw_delta_c": 5,
+      "cw_inlet_rule": "湿球温度+最小逼近度",
+      "chw_supply_rule": "负荷-温度规则",
+      "chw_supply_fixed_c": null
+    }
+  },
+  "devices": [
+    {
+      "id": "CH-01",
+      "kind": "chiller",
+      "category_path": "水冷|变频|螺杆",
+      "model_name": "TWSFV0210.1GC1H",
+      "standby": false,
+      "params": {
+        "备用设备": "否",
+        "是否变频冷水机组": "是",
+        "冷凝器类型": "水冷",
+        "压缩机类型": "螺杆",
+        "设备衰减系数": 1.0,
+        "额定制冷量": 750.0,
+        "额定COP": 5.85,
+        "冷冻水进水额定温度": 12.0,
+        "用户模型工况冷冻水出水温度": 7.0,
+        "冷却水进水额定温度": 30.0,
+        "用户模型工况冷却水出水温度": 35.0,
+        "最小负荷率": 20.0,
+        "最大负荷率": 100.0,
+        "冷冻水额定流量": 129.45,
+        "蒸发器最小流量": 50.0,
+        "蒸发器最大流量": 160.0,
+        "冷却水额定流量": 175.641,
+        "冷凝器最小流量": 62.0,
+        "冷凝器最大流量": 190.0,
+        "冷水机组类型": "水冷变频螺杆"
+      },
+      "performance": {
+        "source": "import",
+        "file": "TWSFV0210.1GC1H冷水机组VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      },
+      "bindings": {
+        "chwp": "CHWP-01",
+        "cwp": "CWP-01",
+        "ct": "CT-01"
+      }
+    },
+    {
+      "id": "CH-02",
+      "kind": "chiller",
+      "category_path": "水冷|定频|螺杆",
+      "model_name": "TWSF0200.1GC1P",
+      "standby": false,
+      "params": {
+        "备用设备": "否",
+        "是否变频冷水机组": "否",
+        "冷凝器类型": "水冷",
+        "压缩机类型": "螺杆",
+        "设备衰减系数": 1,
+        "额定制冷量": 685.4,
+        "额定COP": 6.24,
+        "冷冻水进水额定温度": 12,
+        "用户模型工况冷冻水出水温度": 7,
+        "冷却水进水额定温度": 30,
+        "用户模型工况冷却水出水温度": 35,
+        "最小负荷率": 20,
+        "最大负荷率": 100,
+        "冷冻水额定流量": 117.86758383490971,
+        "蒸发器最小流量": 45,
+        "蒸发器最大流量": 155,
+        "冷却水额定流量": 136.75661970588882,
+        "冷凝器最小流量": 60,
+        "冷凝器最大流量": 180,
+        "冷水机组类型": "水冷定频螺杆"
+      },
+      "performance": {
+        "source": "import",
+        "file": "TWSF0200.1GC1P冷水机组VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      },
+      "bindings": {
+        "chwp": "CHWP-02",
+        "cwp": "CWP-02",
+        "ct": "CT-02"
+      }
+    },
+    {
+      "id": "CH-03",
+      "kind": "chiller",
+      "category_path": "水冷|变频|螺杆",
+      "model_name": "TWSFV0170.1GC1H",
+      "standby": true,
+      "params": {
+        "备用设备": "是",
+        "是否变频冷水机组": "是",
+        "冷凝器类型": "水冷",
+        "压缩机类型": "螺杆",
+        "设备衰减系数": 1,
+        "额定制冷量": 573.5,
+        "额定COP": 5.85,
+        "冷冻水进水额定温度": 12,
+        "用户模型工况冷冻水出水温度": 7,
+        "冷却水进水额定温度": 30,
+        "用户模型工况冷却水出水温度": 35,
+        "最小负荷率": 20,
+        "最大负荷率": 100,
+        "冷冻水额定流量": 98.62424763542562,
+        "蒸发器最小流量": 40,
+        "蒸发器最大流量": 125,
+        "冷却水额定流量": 115.48309338507102,
+        "冷凝器最小流量": 50,
+        "冷凝器最大流量": 150,
+        "冷水机组类型": "水冷变频螺杆"
+      },
+      "performance": {
+        "source": "import",
+        "file": "TWSFV0170.1GC1H冷水机组VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      },
+      "bindings": {
+        "chwp": "CHWP-03",
+        "cwp": "CWP-03",
+        "ct": "CT-03"
+      }
+    },
+    {
+      "id": "CHWP-01",
+      "kind": "chw_pump",
+      "category_path": "立式",
+      "model_name": "冷冻水泵",
+      "standby": false,
+      "params": {
+        "备用设备": "否",
+        "是否采用变频水泵": "是",
+        "变频专用电机": "是",
+        "水泵综合效率修正系数": 1,
+        "额定流量": 133.36199484092865,
+        "额定扬程": 31.049999999999997,
+        "工频最大流量": 173.37059329320724,
+        "工频最小流量": 40.00859845227859,
+        "最低运行频率": 30,
+        "最高运行频率": 50
+      },
+      "performance": {
+        "source": "import",
+        "file": "冷冻水泵性能参数VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      }
+    },
+    {
+      "id": "CHWP-02",
+      "kind": "chw_pump",
+      "category_path": "立式",
+      "model_name": "冷冻水泵",
+      "standby": false,
+      "params": {
+        "备用设备": "否",
+        "是否采用变频水泵": "是",
+        "变频专用电机": "是",
+        "水泵综合效率修正系数": 1,
+        "额定流量": 129.6543422184007,
+        "额定扬程": 31.049999999999997,
+        "工频最大流量": 168.5506448839209,
+        "工频最小流量": 38.89630266552021,
+        "最低运行频率": 30,
+        "最高运行频率": 50
+      },
+      "performance": {
+        "source": "import",
+        "file": "冷冻水泵性能参数VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      }
+    },
+    {
+      "id": "CHWP-03",
+      "kind": "chw_pump",
+      "category_path": "立式",
+      "model_name": "冷冻水泵",
+      "standby": true,
+      "params": {
+        "备用设备": "是",
+        "是否采用变频水泵": "是",
+        "变频专用电机": "是",
+        "水泵综合效率修正系数": 1,
+        "额定流量": 108.4866723989682,
+        "额定扬程": 31.049999999999997,
+        "工频最大流量": 141.03267411865866,
+        "工频最小流量": 32.54600171969046,
+        "最低运行频率": 30,
+        "最高运行频率": 50
+      },
+      "performance": {
+        "source": "import",
+        "file": "冷冻水泵性能参数VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      }
+    },
+    {
+      "id": "CWP-01",
+      "kind": "cw_pump",
+      "category_path": "立式",
+      "model_name": "冷却水泵",
+      "standby": false,
+      "params": {
+        "备用设备": "否",
+        "是否采用变频水泵": "是",
+        "变频专用电机": "是",
+        "水泵综合效率修正系数": 1,
+        "额定流量": 212.94397777630795,
+        "额定扬程": 25.299999999999997,
+        "工频最大流量": 276.8271711092003,
+        "工频最小流量": 63.88319333289238,
+        "最低运行频率": 30,
+        "最高运行频率": 50
+      },
+      "performance": {
+        "source": "import",
+        "file": "冷却水泵性能参数VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      }
+    },
+    {
+      "id": "CWP-02",
+      "kind": "cw_pump",
+      "category_path": "立式",
+      "model_name": "冷却水泵",
+      "standby": false,
+      "params": {
+        "备用设备": "否",
+        "是否采用变频水泵": "是",
+        "变频专用电机": "是",
+        "水泵综合效率修正系数": 1,
+        "额定流量": 205.13492955883322,
+        "额定扬程": 25.299999999999997,
+        "工频最大流量": 266.6754084264832,
+        "工频最小流量": 61.540478867649966,
+        "最低运行频率": 30,
+        "最高运行频率": 50
+      },
+      "performance": {
+        "source": "import",
+        "file": "冷却水泵性能参数VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      }
+    },
+    {
+      "id": "CWP-03",
+      "kind": "cw_pump",
+      "category_path": "立式",
+      "model_name": "冷却水泵",
+      "standby": true,
+      "params": {
+        "备用设备": "是",
+        "是否采用变频水泵": "是",
+        "变频专用电机": "是",
+        "水泵综合效率修正系数": 1,
+        "额定流量": 173.22464007760652,
+        "额定扬程": 25.299999999999997,
+        "工频最大流量": 225.1920321008885,
+        "工频最小流量": 51.96739202328195,
+        "最低运行频率": 30,
+        "最高运行频率": 50
+      },
+      "performance": {
+        "source": "import",
+        "file": "冷却水泵性能参数VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      }
+    },
+    {
+      "id": "CT-01",
+      "kind": "tower",
+      "category_path": "开式|横流",
+      "model_name": "冷却塔",
+      "standby": false,
+      "params": {
+        "备用设备": "否",
+        "风机是否变频": "是",
+        "冷却塔散热能力修正系数": 1,
+        "风-水换热型式": "横流",
+        "额定湿球温度": 28,
+        "额定进塔水温": 37,
+        "额定出塔水温": 32,
+        "额定冷却水量": 225,
+        "风机风量": 125000,
+        "风机功率": 7,
+        "最低布水量比例": 30,
+        "最高布水量比例": 120,
+        "最低风机频率": 30,
+        "最高风机频率": 50,
+        "冷却塔静扬程": 7.0
+      },
+      "performance": {
+        "source": "import",
+        "file": "冷却塔性能参数VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      }
+    },
+    {
+      "id": "CT-02",
+      "kind": "tower",
+      "category_path": "开式|横流",
+      "model_name": "冷却塔",
+      "standby": false,
+      "params": {
+        "备用设备": "否",
+        "风机是否变频": "是",
+        "冷却塔散热能力修正系数": 1,
+        "风-水换热型式": "横流",
+        "额定湿球温度": 28,
+        "额定进塔水温": 37,
+        "额定出塔水温": 32,
+        "额定冷却水量": 225,
+        "风机风量": 125000,
+        "风机功率": 7,
+        "最低布水量比例": 30,
+        "最高布水量比例": 120,
+        "最低风机频率": 30,
+        "最高风机频率": 50,
+        "冷却塔静扬程": 7.0
+      },
+      "performance": {
+        "source": "import",
+        "file": "冷却塔性能参数VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      }
+    },
+    {
+      "id": "CT-03",
+      "kind": "tower",
+      "category_path": "开式|横流",
+      "model_name": "冷却塔",
+      "standby": true,
+      "params": {
+        "备用设备": "是",
+        "风机是否变频": "是",
+        "冷却塔散热能力修正系数": 1,
+        "风-水换热型式": "横流",
+        "额定湿球温度": 28,
+        "额定进塔水温": 37,
+        "额定出塔水温": 32,
+        "额定冷却水量": 185,
+        "风机风量": 102777.77777777777,
+        "风机功率": 5,
+        "最低布水量比例": 30,
+        "最高布水量比例": 120,
+        "最低风机频率": 30,
+        "最高风机频率": 50,
+        "冷却塔静扬程": 7.0
+      },
+      "performance": {
+        "source": "import",
+        "file": "冷却塔性能参数VB9.7.xlsx",
+        "sha256": null,
+        "grade": null
+      }
+    },
+    {
+      "id": "LOAD-01",
+      "kind": "terminal",
+      "category_path": "",
+      "model_name": "末端冷负荷",
+      "standby": false,
+      "params": {},
+      "performance": {
+        "source": "default",
+        "file": null,
+        "sha256": null,
+        "grade": null
+      }
+    }
+  ],
+  "load": {
+    "source": "import",
+    "file": "测试负荷_20260724-20260728_08-15时.xlsx",
+    "generated_at": null,
+    "active": true
+  },
+  "run": {
+    "modes": [
+      "M1",
+      "M2",
+      "M3",
+      "M4"
+    ],
+    "optimizer": "milp_pso"
+  },
+  "ui": {
+    "canvas": {
+      "CH-01": [
+        40.0,
+        40.0
+      ],
+      "CH-02": [
+        250.0,
+        40.0
+      ],
+      "CH-03": [
+        460.0,
+        40.0
+      ],
+      "CHWP-01": [
+        670.0,
+        40.0
+      ],
+      "CHWP-02": [
+        40.0,
+        170.0
+      ],
+      "CHWP-03": [
+        250.0,
+        170.0
+      ],
+      "CWP-01": [
+        460.0,
+        170.0
+      ],
+      "CWP-02": [
+        670.0,
+        170.0
+      ],
+      "CWP-03": [
+        40.0,
+        300.0
+      ],
+      "CT-01": [
+        250.0,
+        300.0
+      ],
+      "CT-02": [
+        460.0,
+        300.0
+      ],
+      "CT-03": [
+        670.0,
+        300.0
+      ],
+      "LOAD-01": [
+        28.0,
+        431.0
+      ]
+    }
+  }
+}

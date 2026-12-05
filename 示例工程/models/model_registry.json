@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "models": {
+    "TWSF0200.1GC1P冷水机组VB9.7.xlsx": {
+      "model_file": "models\\TWSF0200.1GC1P冷水机组VB9.7_2f8460ae29d6bf8a_predictor.json",
+      "source_sha256": "2f8460ae29d6bf8a60208de9acf65f2fd3c4079af762f3fc64c7588cc6a49364",
+      "model_name": "TWSF0200.1GC1P",
+      "predictor_type": "anchored_local"
+    },
+    "TWSFV0170.1GC1H冷水机组VB9.7.xlsx": {
+      "model_file": "models\\TWSFV0170.1GC1H冷水机组VB9.7_0d6bfca42f590192_predictor.json",
+      "source_sha256": "0d6bfca42f5901923e97935bdd2521f5d841a8f941adc3b62a6b0a31ceaddad1",
+      "model_name": "TWSFV0170.1GC1H",
+      "predictor_type": "anchored_local"
+    },
+    "TWSFV0210.1GC1H冷水机组VB9.7.xlsx": {
+      "model_file": "models\\TWSFV0210.1GC1H冷水机组VB9.7_9c79880dc2159603_predictor.json",
+      "source_sha256": "9c79880dc21596037e9ab005156edbd5cc4f69aad94d777e6978250a945ec062",
+      "model_name": "TWSFV0210.1GC1H",
+      "predictor_type": "anchored_local"
+    }
+  }
+}

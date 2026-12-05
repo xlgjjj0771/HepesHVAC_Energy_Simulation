@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "models": {
+    "TWCF1000CCASDM冷水机组VC.xlsx": {
+      "model_file": "models\\TWCF1000CCASDM冷水机组VC_7513ff33ec623a1a_predictor.json",
+      "source_sha256": "7513ff33ec623a1a33d97963ed48024b1c2efa5bdf011d1f8841b0d94e289a91",
+      "model_name": "TWCF1000CCASDM",
+      "predictor_type": "eir_poly2+calibrated_carnot"
+    },
+    "TWSFV0435.1GC1H冷水机组VC.xlsx": {
+      "model_file": "models\\TWSFV0435.1GC1H冷水机组VC_f4aeb46f492cd0ac_predictor.json",
+      "source_sha256": "f4aeb46f492cd0acf714f7b38f982a8a1c67fe793643189826e3f93eea9a8b75",
+      "model_name": "TWSFV0435.1GC1H",
+      "predictor_type": "eir_poly2+calibrated_carnot"
+    }
+  }
+}

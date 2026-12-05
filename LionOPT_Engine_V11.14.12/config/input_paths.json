@@ -1,0 +1,8 @@
+{
+  "equipment_dir": "input/Equipment Specification Sheet",
+  "cooling_load_dir": "input/Cooling Load",
+  "configuration_workbook": "机房配置审核表V11.1.xlsx",
+  "cooling_load_workbook": "测试负荷_20260901-20260930_09-21时(1).xlsx",
+  "chiller_model": "models/TWSFV0210.1GC1H_eir_poly4.json",
+  "model_registry": "models/model_registry.json"
+}

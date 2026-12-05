@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "model_grade": "A",
+  "model_name": "CH-standby_rated_peak",
+  "chiller_class": "水冷变频离心",
+  "source_file": null,
+  "rated_capacity_kw": 3517,
+  "reference_conditions": {
+    "t1_c": 7.0,
+    "t2_c": 35.0
+  },
+  "training_bounds": {
+    "t1_c": [
+      7.0,
+      9.0
+    ],
+    "t2_c": [
+      23.0,
+      43.0
+    ],
+    "plr": [
+      1.0,
+      1.0
+    ]
+  },
+  "predictor_type": "single_point_peak",
+  "single_point_model": {
+    "peak_plr": 0.8079999999999999,
+    "peak_cop": 6.853326118399999,
+    "part_load_curvature": 1.2,
+    "lift_sensitivity_per_c": 0.035,
+    "minimum_cop": 2.0,
+    "peak_plr_migration": {
+      "base": 0.8079999999999999,
+      "chilled_slope": -0.0019822108692164565,
+      "condenser_slope": 0.014737134858575047,
+      "minimum": 0.2,
+      "t1_c": [
+        6.0,
+        10.0
+      ],
+      "t2_c": [
+        29.0,
+        36.0
+      ],
+      "reference_t1_c": 7.0,
+      "reference_t2_c": 35.0
+    }
+  },
+  "source_sha256": "06d53502698c8b0132deeaa9babb41c610e9b1836846a6fa558879a140d363ce",
+  "configuration_sha256": "06d53502698c8b0132deeaa9babb41c610e9b1836846a6fa558879a140d363ce"
+}

@@ -1,0 +1,7 @@
+{
+  "equipment_dir": "input/Equipment Specification Sheet",
+  "cooling_load_dir": "input/Cooling Load",
+  "configuration_workbook": "机房配置审核表.xlsx",
+  "cooling_load_workbook": "测试负荷_20260724-20260728_08-15时.xlsx",
+  "model_registry": "models/model_registry.json"
+}

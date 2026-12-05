@@ -1,0 +1,11 @@
+# HepesHVAC 制冷站能耗预测软件 · 整体运行依赖（应用层 app/ + 计算引擎 + 随附工具）
+# 环境：Windows 10（64 位）· Python 3.11（实测 3.11.0，需 3.9 以上以支持 scipy milp）
+# 引擎依赖以引擎目录的清单为准，此处直接引用，避免版本漂移
+-r LionOPT_Engine_V11.14.12/requirements.txt
+# PySide6 实测 6.12.0；app/ 使用 QtWidgets、QtCharts、QtWebEngineWidgets（均在 PySide6 元包内）
+PySide6>=6.12,<7
+# PDF 报告与曲线图导出依赖
+matplotlib>=3.8,<4
+reportlab>=4,<6
+# 生成 HepesHVAC.spec 发布包所需的构建工具
+PyInstaller>=6,<7

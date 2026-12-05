@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "model_grade": "A",
+  "model_name": "CH-02_rated_peak",
+  "chiller_class": "水冷定频螺杆",
+  "source_file": null,
+  "rated_capacity_kw": 685.4,
+  "reference_conditions": {
+    "t1_c": 7.0,
+    "t2_c": 35.0
+  },
+  "training_bounds": {
+    "t1_c": [
+      7.0,
+      10.0
+    ],
+    "t2_c": [
+      23.0,
+      43.0
+    ],
+    "plr": [
+      1.0,
+      1.0
+    ]
+  },
+  "predictor_type": "single_point_peak",
+  "single_point_model": {
+    "peak_plr": 0.9348290599695684,
+    "peak_cop": 6.3142079768879915,
+    "part_load_curvature": 2.8,
+    "lift_sensitivity_per_c": 0.02,
+    "minimum_cop": 2.0,
+    "peak_plr_migration": {
+      "base": 0.9348290599695684,
+      "chilled_slope": 0.09358974166989568,
+      "condenser_slope": -0.026282050586587218,
+      "minimum": 0.2,
+      "t1_c": [
+        6.0,
+        10.0
+      ],
+      "t2_c": [
+        29.0,
+        36.0
+      ],
+      "reference_t1_c": 7.0,
+      "reference_t2_c": 35.0
+    }
+  },
+  "source_sha256": "c22e4e0015c0670396538e4e4279361d69f073cab10401b340d153ce11005eea",
+  "configuration_sha256": "c22e4e0015c0670396538e4e4279361d69f073cab10401b340d153ce11005eea"
+}

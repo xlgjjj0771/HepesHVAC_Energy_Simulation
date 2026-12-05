@@ -1,0 +1,88 @@
+{
+  "schema_version": 3,
+  "predictor_type": "anchored_local",
+  "model_name": "TWSF0200.1GC1P",
+  "source_file": "TWSF0200.1GC1P冷水机组VB9.7.xlsx",
+  "source_sha256": "2f8460ae29d6bf8a60208de9acf65f2fd3c4079af762f3fc64c7588cc6a49364",
+  "sample_count": 9,
+  "points": [
+    [
+      7.0,
+      31.88,
+      0.2,
+      3.1500000000000004
+    ],
+    [
+      7.0,
+      32.62,
+      0.3,
+      4.39
+    ],
+    [
+      7.0,
+      33.41,
+      0.4,
+      5.07
+    ],
+    [
+      7.0,
+      34.23,
+      0.5,
+      5.33
+    ],
+    [
+      7.0,
+      35.05,
+      0.6,
+      5.51
+    ],
+    [
+      7.0,
+      35.01,
+      0.7,
+      5.74
+    ],
+    [
+      7.0,
+      34.99,
+      0.8,
+      5.9
+    ],
+    [
+      7.0,
+      34.97,
+      0.9,
+      6.07
+    ],
+    [
+      7.0,
+      34.96,
+      1.0,
+      6.24
+    ]
+  ],
+  "rated_t2_by_cw_inlet_c": [
+    [
+      30.0,
+      34.96
+    ]
+  ],
+  "rated_delta_c": 4.960000000000001,
+  "t2_sensitivity": 0.02,
+  "t2_identified": false,
+  "training_bounds": {
+    "t1_c": [
+      7.0,
+      7.0
+    ],
+    "t2_c": [
+      31.88,
+      35.05
+    ],
+    "plr": [
+      0.2,
+      1.0
+    ]
+  },
+  "method": "source anchors + local linear/PCHIP interpolation + marked boundary extrapolation"
+}

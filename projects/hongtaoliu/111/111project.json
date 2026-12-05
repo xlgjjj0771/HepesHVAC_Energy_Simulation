@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "project": {
+    "name": "111",
+    "created": "2026-12-05",
+    "engine": "V11.11"
+  },
+  "system": {
+    "design_peak_load_kw": 1000.0,
+    "design_peak_source": "auto",
+    "chiller_chw_pump_link": "一对一配套",
+    "chiller_cw_pump_link": "一对一配套",
+    "chiller_tower_link": "公共母管自由组合",
+    "chw_supply_min_c": 7.0,
+    "chw_supply_max_c": 9.0,
+    "cw_inlet_min_c": 20.0,
+    "cw_inlet_max_c": 35.0,
+    "chw_delta_min_c": 3.0,
+    "chw_delta_max_c": 5.0,
+    "cw_delta_min_c": 3.0,
+    "cw_delta_max_c": 5.0,
+    "chw_design_flow_m3h": 0.0,
+    "terminal_resistance_m": 5.0,
+    "network_resistance_m": 8.0,
+    "plant_resistance_m": 12.0,
+    "pressure_setpoint_kind": "最不利末端",
+    "cw_design_flow_m3h": 0.0,
+    "cw_design_head_m": 25.0,
+    "cw_static_head_m": 0.0,
+    "chw_bypass_allowed": "是",
+    "chw_bypass_max_percent": 50.0,
+    "cw_bypass_allowed": "否",
+    "cw_bypass_max_percent": null,
+    "startup_reference_hours": 0.25,
+    "min_on_hours": 0.25,
+    "min_off_hours": 0.0,
+    "water_density_kg_m3": 1000.0,
+    "air_density_kg_m3": 1.2,
+    "flow_model_alpha": 1.0,
+    "tower_coefficient_c1": 4.2,
+    "tower_coefficient_c2": 1.32,
+    "tower_coefficient_c3": 1.11,
+    "wet_bulb_chw_coefficient": 0.0,
+    "wet_bulb_chw_reference_c": 20.0,
+    "pressure_setpoint_m": 5.0,
+    "chw_design_head_m": 25.0,
+    "chw_pressure_setpoint_kpa": 49.03325
+  },
+  "control": {
+    "M1": {
+      "chw_flow_mode": "负荷-流量模型",
+      "chw_delta_c": null,
+      "cw_delta_c": 5.0,
+      "cw_inlet_rule": "湿球温度+最小逼近度",
+      "chw_supply_rule": "负荷-温度规则",
+      "chw_supply_fixed_c": null
+    },
+    "M2": {
+      "chw_flow_mode": "负荷-流量模型",
+      "chw_delta_c": null,
+      "cw_delta_c": 5.0,
+      "cw_inlet_rule": "湿球温度+最小逼近度",
+      "chw_supply_rule": "负荷-温度规则",
+      "chw_supply_fixed_c": null
+    },
+    "M3": {
+      "chw_flow_mode": "负荷-流量模型",
+      "chw_delta_c": null,
+      "cw_delta_c": 5.0,
+      "cw_inlet_rule": "湿球温度+最小逼近度",
+      "chw_supply_rule": "负荷-温度规则",
+      "chw_supply_fixed_c": null
+    }
+  },
+  "devices": [],
+  "load": {
+    "source": "none",
+    "file": null,
+    "generated_at": null,
+    "active": false
+  },
+  "run": {
+    "modes": [
+      "M0",
+      "M1",
+      "M2",
+      "M3",
+      "M4"
+    ],
+    "optimizer": "lionOPT"
+  },
+  "ui": {
+    "canvas": {}
+  }
+}
