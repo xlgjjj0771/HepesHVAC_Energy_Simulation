@@ -105,8 +105,12 @@ RATED_FIELDS = {
 
 # 未填写时的界面默认值
 DEFAULT_PARAMS = {
+    "chiller": {"设备衰减系数": 0.9},
+    "chw_pump": {"水泵综合效率修正系数": 0.85},
+    "cw_pump": {"水泵综合效率修正系数": 0.85},
     "tower": {"额定进塔水温": 37.0, "额定出塔水温": 32.0,
-              "额定湿球温度": 28.0, "冷却塔静扬程": 5.0},
+              "额定湿球温度": 28.0, "冷却塔静扬程": 5.0,
+              "冷却塔散热能力修正系数": 0.8},
 }
 
 
@@ -196,6 +200,8 @@ class DeviceDialog(QDialog):
         self.selected_model_entry = None
         self.removed_performance_file = None
         self._applying_model = False
+        self._automatic_tower_fan_airflow = (
+            device["kind"] == "tower" and not device["params"].get("风机风量"))
         self.setWindowTitle(f"设备参数配置 - {device['id']}")
         rated_rows = RATED_COLUMN_ROWS.get(device["kind"])
         if rated_rows is None:
@@ -277,7 +283,11 @@ class DeviceDialog(QDialog):
             spin.setDecimals(decimals)
             spin.setSingleStep(1.0 if high > 100 else 0.1)
             default = DEFAULT_PARAMS.get(device["kind"], {}).get(key, low)
+            if device["kind"] == "tower" and key == "风机风量":
+                default = float(device["params"].get("额定冷却水量") or 0) * 500 or low
             spin.setValue(float(device["params"].get(key, default)))
+            if device["kind"] == "tower" and key == "风机风量":
+                spin.valueChanged.connect(self._mark_tower_fan_airflow_manual)
             spin.valueChanged.connect(self._update_derived)
             self.spins[key] = spin
             row = QWidget()
@@ -535,6 +545,8 @@ class DeviceDialog(QDialog):
         self.delete_performance.setEnabled(bool(entry.get("file_name")))
         self.model_combo.setCurrentText(entry["model_name"])
         rated = entry.get("rated") or {}
+        if "风机风量" in rated:
+            self._automatic_tower_fan_airflow = False
         self._automatic_flow_limits.difference_update(rated)
         for key, spin in self.spins.items():
             if key in rated:
@@ -610,12 +622,19 @@ class DeviceDialog(QDialog):
             text = f"额定输入功率 ≈ {capacity / cop:,.2f} kW" if cop > 0 else "额定输入功率：—"
         elif self.device["kind"] == "tower":
             flow = self.spins["额定冷却水量"].value()
+            if self._automatic_tower_fan_airflow:
+                fan_flow = self.spins["风机风量"]
+                with QSignalBlocker(fan_flow):
+                    fan_flow.setValue(flow * 500 if flow > 0 else fan_flow.minimum())
             hot = self.spins["额定进塔水温"].value()
             cold = self.spins["额定出塔水温"].value()
             text = f"额定排热量 ≈ {1.163 * flow * (hot - cold):,.2f} kW"
         else:
             text = ""
         self.derived.setText(text)
+
+    def _mark_tower_fan_airflow_manual(self, _value):
+        self._automatic_tower_fan_airflow = False
 
     def _update_flow_limits(self, _value=None, *, rated_params=None):
         if not self._automatic_flow_limits:

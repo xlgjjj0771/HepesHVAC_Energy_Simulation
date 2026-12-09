@@ -1539,7 +1539,7 @@ class MainWindow(QMainWindow):
         self.status_label.setText("预检与审核完成")
 
         box = QMessageBox(self)
-        box.setWindowTitle("预检与审核告警" if boundary_warnings else "预检与审核结果")
+        box.setWindowTitle("预检提示" if boundary_warnings else "预检与审核结果")
         box.setIcon(QMessageBox.Warning if boundary_warnings else QMessageBox.Information)
         if boundary_warnings:
             box.setText("发现参数超出设定边界\n\n" + "\n".join(boundary_warnings))
@@ -1548,6 +1548,7 @@ class MainWindow(QMainWindow):
             box.setText("预检与审核完成")
             box.setDetailedText("\n".join(lines))
         box.addButton("确认" if boundary_warnings else "关闭", QMessageBox.AcceptRole)
+        box.setMinimumWidth(box.sizeHint().width() * 2)
         box.exec()
 
     def _audit_fail(self, message):

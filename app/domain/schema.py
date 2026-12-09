@@ -131,15 +131,15 @@ def new_device(kind, device_id, category_path="", model_name=""):
 def default_params(kind):
     common = {"备用设备": "否"}
     if kind == "chiller":
-        return {**common, "是否变频冷水机组": "是", "设备衰减系数": 1.0,
+        return {**common, "是否变频冷水机组": "是", "设备衰减系数": 0.9,
                 "最小负荷率": 20.0, "最大负荷率": 100.0,
                 "冷冻水进水额定温度": 12.0, "用户模型工况冷冻水出水温度": 7.0,
                 "冷却水进水额定温度": 30.0, "用户模型工况冷却水出水温度": 35.0}
     if kind in ("chw_pump", "cw_pump"):
         return {**common, "是否采用变频水泵": "是", "变频专用电机": "是",
-                "水泵综合效率修正系数": 1.0, "最低运行频率": 30.0}
+                "水泵综合效率修正系数": 0.85, "最低运行频率": 30.0}
     if kind == "tower":
-        return {**common, "风机是否变频": "是", "冷却塔散热能力修正系数": 1.0,
+        return {**common, "风机是否变频": "是", "冷却塔散热能力修正系数": 0.8,
                 "最低布水量比例": 30.0, "最高布水量比例": 120.0,
                 "最低风机频率": 30.0, "冷却塔静扬程": 5.0}
     if kind == "terminal":
@@ -273,7 +273,7 @@ def normalize(project):
         params.setdefault("备用设备", "是" if device["standby"] else "否")
         if device["kind"] == "chiller":
             device.setdefault("bindings", {"chwp": None, "cwp": None, "ct": None})
-            params.setdefault("设备衰减系数", 1.0)
+            params.setdefault("设备衰减系数", 0.9)
             if not params.get("冷冻水额定流量") or not params.get("冷却水额定流量"):
                 chw, cw = chiller_flow_rates(params)
                 if not params.get("冷冻水额定流量"):
@@ -283,10 +283,10 @@ def normalize(project):
             if is_calculable("chiller", device["category_path"]):
                 params["冷水机组类型"] = engine_chiller_type(device["category_path"])
         elif device["kind"] in ("chw_pump", "cw_pump"):
-            params.setdefault("水泵综合效率修正系数", 1.0)
+            params.setdefault("水泵综合效率修正系数", 0.85)
             params.pop("最高运行频率", None)
         elif device["kind"] == "tower":
-            params.setdefault("冷却塔散热能力修正系数", 1.0)
+            params.setdefault("冷却塔散热能力修正系数", 0.8)
             params.pop("最高风机频率", None)
             # 旧工程迁移：缺少塔静扬程时沿用原系统静扬程，保持引擎输入不变
             params.setdefault("冷却塔静扬程", float(system.get("cw_static_head_m") or 0))
