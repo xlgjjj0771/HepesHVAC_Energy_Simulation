@@ -1,21 +1,68 @@
-"""Validate project parameters against the user's Excel boundary workbook."""
+"""Validate project parameters against built-in precheck boundaries."""
 
 import ast
 import math
 import re
 from pathlib import Path
 
-from openpyxl import load_workbook
-
 from app.domain import schema
 from app.services import load_service
 
-WORKBOOK_NAMES = ("预检与审核参数清单261204.xlsx", "预检与审核参数清单.xlsx")
 SHEETS = {
     "冷水机组": "chiller",
     "冷冻水泵": "chw_pump",
     "冷却水泵": "cw_pump",
     "冷却塔": "tower",
+}
+
+# Limits copied from 预检与审核参数清单261204.xlsx. None means no bound.
+BOUNDARY_RULES = {
+    "冷水机组": {
+        "额定制冷量": (10, None), "额定COP": (1, None),
+        "额定冷冻水进水温度": (5, 25), "额定冷冻水出水温度": (3, 20),
+        "额定冷却水进水温度": (20, 45), "额定冷却水出水温度": (25, 50),
+        "最小负荷率": (10, 80), "最大负荷率": (100, 200),
+        "蒸发器最小流量": ("冷冻水额定流量 *0.1", "冷冻水额定流量 *1"),
+        "蒸发器最大流量": ("冷冻水额定流量 *1", None),
+        "冷凝器最小流量": ("冷却水额定流量 *0.1", "冷却水额定流量 *1"),
+        "冷凝器最大流量": ("冷却水额定流量 *1", None),
+        "设备衰减系数": (None, 2.1),
+    },
+    "冷冻水泵": {
+        "额定流量": (1, None), "额定扬程": (1, None),
+        "工频最小流量": ("额定流量*0.1", "额定流量*0.8"),
+        "工频最大流量": ("额定流量*1", "额定流量*2"),
+        "最低运行频率": (20, 50), "综合效率修正系数": (0.1, 2.1),
+    },
+    "冷却水泵": {
+        "额定流量": (1, None), "额定扬程": (1, None),
+        "工频最小流量": ("额定流量*0.1", "额定流量*0.8"),
+        "工频最大流量": ("额定流量*1", "额定流量*2"),
+        "最低运行频率": (20, 50), "综合效率修正系数": (0.1, 2.1),
+    },
+    "冷却塔": {
+        "额定冷却水量": (1, None), "额定进塔水温": (20, 50),
+        "额定出塔水温": (20, 45), "额定湿球温度": (None, 35),
+        "风机风量": ("水量*100", "水量*1000"), "风机功率": (1, None),
+        "冷却塔静扬程": (1, None), "最低布水量比例": (20, 80),
+        "最高布水量比例": (80, 200), "最低风机频率": (20, 50),
+        "散热能力修正系数": (0.1, 2.1),
+    },
+    "冷冻水系统": {
+        "供水温度下限": (3, 15), "供水温度上限": (3, 24),
+        "冷冻水最小温差": (1, 8), "冷冻水最大温差": (1, 17),
+        "末端水阻": (0, None), "冷冻水管网水阻": (0, None),
+        "机房水阻": (0, None),
+        "设定压差水头": (1, "末端水阻 + 管网水阻+机房水阻"),
+    },
+    "冷却水系统": {
+        "设计扬程": ("冷却水泵额定扬程*0.5", "冷却水泵额定扬程"),
+        "进主机温度下限": (12, 28), "进主机温度上限": (24, 40),
+        "冷却水最小温差": (1, 10), "冷却水最大温差": (1, 20),
+    },
+    "峰值负荷": {
+        "工程设计峰值负荷": ("运行设备总制冷量*20%", "运行设备总制冷量*150%"),
+    },
 }
 
 
@@ -54,18 +101,6 @@ def _boundary(expression, context):
     return evaluate(tree)
 
 
-def _read_rules(path):
-    book = load_workbook(path, read_only=True, data_only=True)
-    rules = {}
-    for sheet in book.worksheets:
-        for row in sheet.iter_rows(min_row=7, values_only=True):
-            if len(row) < 7 or not row[1]:
-                continue
-            rules.setdefault(sheet.title, {})[str(row[1]).strip()] = (row[6], row[7] if len(row) > 7 else None)
-    book.close()
-    return rules
-
-
 def _check(label, value, bounds, context):
     if not isinstance(value, (int, float)) or not math.isfinite(value):
         return []
@@ -79,23 +114,11 @@ def _check(label, value, bounds, context):
     return issues
 
 
-def _workbook_path(root, workbook_path):
-    if workbook_path:
-        return Path(workbook_path)
-    directories = (Path(root), Path.home() / "Desktop")
-    return next((directory / name for name in WORKBOOK_NAMES for directory in directories
-                 if (directory / name).is_file()), None)
-
-
 def audit(project, root, workbook_path=None):
-    """Return boundary violations from the workbook, including equipment IDs."""
-    path = _workbook_path(root, workbook_path)
-    if path is None or not path.is_file():
-        return []
-    rules = _read_rules(path)
+    """Return built-in boundary violations, including equipment IDs."""
     findings = []
     for sheet_name, kind in SHEETS.items():
-        parameter_rules = rules.get(sheet_name, {})
+        parameter_rules = BOUNDARY_RULES.get(sheet_name, {})
         for device in project.get("devices", []):
             if device.get("kind") != kind:
                 continue
@@ -107,6 +130,10 @@ def audit(project, root, workbook_path=None):
             param_keys = {
                 "额定冷冻水流量": "冷冻水额定流量",
                 "额定冷却水流量": "冷却水额定流量",
+                "额定冷冻水进水温度": "冷冻水进水额定温度",
+                "额定冷冻水出水温度": "用户模型工况冷冻水出水温度",
+                "额定冷却水进水温度": "冷却水进水额定温度",
+                "额定冷却水出水温度": "用户模型工况冷却水出水温度",
                 "综合效率修正系数": "水泵综合效率修正系数",
                 "散热能力修正系数": "冷却塔散热能力修正系数",
                 "是否变频": "是否变频冷水机组" if kind == "chiller" else
@@ -163,7 +190,7 @@ def audit(project, root, workbook_path=None):
     contexts["冷冻水系统"]["设定压差水头"] = system.get("pressure_setpoint_m", 0)
     contexts["冷冻水系统"]["水系统水阻"] = system.get("chw_design_head_m", 0)
     for sheet_name, context in contexts.items():
-        for parameter, bounds in rules.get(sheet_name, {}).items():
+        for parameter, bounds in BOUNDARY_RULES.get(sheet_name, {}).items():
             if parameter in values:
                 findings.extend(_check(f"{sheet_name} {parameter}", values[parameter], bounds, context))
     load_file = (project.get("load") or {}).get("file")
@@ -175,7 +202,7 @@ def audit(project, root, workbook_path=None):
             pass
     values["计算使用的峰值"] = max(float(system.get("design_peak_load_kw") or 0),
                               float(values.get("负荷表峰值") or 0))
-    for parameter, bounds in rules.get("峰值负荷", {}).items():
+    for parameter, bounds in BOUNDARY_RULES["峰值负荷"].items():
         if parameter in values:
             findings.extend(_check(f"峰值负荷 {parameter}", values[parameter], bounds,
                                    {"运行设备总制冷量": derived["capacity_kw"]}))
