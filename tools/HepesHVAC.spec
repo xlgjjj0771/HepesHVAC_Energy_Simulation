@@ -59,7 +59,7 @@ hiddenimports = (
     ["app.services.engine_task", "app.ui.tk_task",
      # 工具箱脚本以数据文件形式运行，其依赖不会由主程序分析到，需显式收集。
      "tkinter", "tkinter.ttk", "tkinter.messagebox", "tkinter.filedialog",
-     "zipfile",
+     "zipfile", "sqlite3",  # 冷负荷生成器以数据脚本动态加载，静态分析看不到此导入。
      # PDF 曲线明确选择 Agg；延迟调用的后端不会始终被静态分析发现。
      "matplotlib.backends.backend_agg"]
     + collect_submodules("engine")
