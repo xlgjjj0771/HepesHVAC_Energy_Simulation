@@ -19,18 +19,15 @@ def execute(operation, arguments):
         return {"path": str(path), "summary": summary, "stats": stats, "params": params}
 
     if operation == "generate_standalone_load":
-        import runpy
+        from building_load_generator_v2_16 import CoolLoadGenerator as generator
 
-        script = arguments.pop("script")
-        generator = runpy.run_path(script)
         target = Path(arguments.pop("target"))
         db = Path(arguments.pop("db"))
-        book = Path(arguments.pop("book"))
         for name in ("start_day", "end_day"):
             arguments[name] = date.fromisoformat(arguments[name])
-        rows, summary = generator["build_rows"](db, book, **arguments)
-        generator["write_analysis_csv"](target, rows)
-        return generator["completion_info"](summary)
+        rows, summary = generator.build_rows(db, **arguments)
+        generator.write_analysis_csv(target, rows)
+        return generator.completion_info(summary)
 
     if operation == "hydraulic_xlsx":
         from openpyxl import Workbook

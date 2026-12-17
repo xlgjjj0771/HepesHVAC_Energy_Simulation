@@ -20,6 +20,9 @@ login_state.json
 # 打包产物
 build/
 dist/
+/build-cop-builtin/
+/dist-cop-builtin/
+/dist-py311/
 
 # 编辑器 / 操作系统
 .idea/

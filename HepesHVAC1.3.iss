@@ -32,7 +32,7 @@ UsePreviousGroup=no
 PrivilegesRequired=lowest
 OutputDir=C:\Users\Administrator\Desktop
 OutputBaseFilename=HepesHVAC1.3_win_x64_setup
-SetupIconFile=C:\Users\Administrator\Desktop\LionHVAC.ico
+SetupIconFile=C:\Users\Administrator\Documents\GPT\HepesHVAC_Energy_Simulation-main\app\ui\resources\HepesHVAC.ico
 SolidCompression=yes
 WizardStyle=modern dynamic
 
@@ -44,15 +44,15 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.i
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "C:\Users\Administrator\Desktop\LionHVAC.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "C:\Users\Administrator\Documents\GPT\HepesHVAC_Energy_Simulation-main\app\ui\resources\HepesHVAC.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "C:\Users\Administrator\Documents\GPT\HepesHVAC_Energy_Simulation-main\dist-py311\HepesHVAC\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "C:\Users\Administrator\Documents\GPT\HepesHVAC_Energy_Simulation-main\dist-py311\HepesHVAC\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files.
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\LionHVAC.ico"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\HepesHVAC.ico"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\HepesHVAC1.0"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\LionHVAC.ico"; Tasks: desktopicon
+Name: "{autodesktop}\HepesHVAC1.3"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\HepesHVAC.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#DoubleAmp(MyAppName)}}"; Flags: nowait postinstall skipifsilent

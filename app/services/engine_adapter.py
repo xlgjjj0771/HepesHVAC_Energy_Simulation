@@ -8,7 +8,8 @@ from app.runtime import base_dir
 
 ENGINE_ROOT = base_dir() / "LionOPT_Engine_V11.14.12"
 
-if str(ENGINE_ROOT) not in sys.path:
+# The frozen app uses PyInstaller's engine archive, not editable on-disk modules.
+if not getattr(sys, "frozen", False) and str(ENGINE_ROOT) not in sys.path:
     sys.path.insert(0, str(ENGINE_ROOT))
 
 from engine.io.config import InputPaths  # noqa: E402

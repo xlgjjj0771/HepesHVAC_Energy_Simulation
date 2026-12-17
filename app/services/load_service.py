@@ -1,7 +1,6 @@
 """建筑冷负荷生成与导入校验。"""
 
 import csv
-import importlib.util
 import math
 from datetime import date, datetime
 from pathlib import Path
@@ -9,12 +8,6 @@ from zipfile import BadZipFile
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
-
-from app.runtime import base_dir
-
-BASE = base_dir()
-GENERATOR_DIR = BASE / "building_load_generator_v2_16"
-GENERATOR_FILE = GENERATOR_DIR / "CoolLoadGenerator.py"
 
 # 与生成器"负荷分析表"前 7 列一致；热负荷无计算模型，单元格留空。
 HEADERS = ("月(Month)", "日(Day)", "时(Hour)", "冷负荷(kW)(CoolingLoad)",
@@ -25,7 +18,6 @@ _FIELDS = {"time": ("时间", "时间戳", "datetime", "timestamp"),
            "cooling": ("冷负荷", "冷量", "制冷负荷", "coolingload"),
            "wet": ("湿球温度", "逐时湿球温度", "进风湿球温度", "wetbulb"),
            "dry": ("逐时干球温度", "干球温度", "进风干球温度", "drybulb")}
-_GENERATOR = None
 PROFILE_POINTS = 1200
 
 
@@ -34,26 +26,19 @@ class LoadError(ValueError):
 
 
 def _generator():
-    global _GENERATOR
-    if _GENERATOR is None:
-        if not GENERATOR_FILE.is_file():
-            raise LoadError(f"找不到冷负荷生成器：{GENERATOR_FILE}")
-        spec = importlib.util.spec_from_file_location("lion_load_generator", GENERATOR_FILE)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _GENERATOR = module
-    return _GENERATOR
+    from building_load_generator_v2_16 import CoolLoadGenerator
+
+    return CoolLoadGenerator
 
 
 def catalog():
     """返回可选省份、城市、建筑类型与生成器界面预设。"""
     generator = _generator()
     db = generator.find_input(generator.DB_NAME)
-    book = generator.find_input(generator.BOOK_NAME)
-    if db is None or book is None:
-        raise LoadError("找不到 weather_database.db 或 coefficients.xlsx")
+    if db is None:
+        raise LoadError("找不到 weather_database.db")
     return {"provinces": generator.provinces_and_cities(db),
-            "buildings": generator.building_types(book),
+            "buildings": generator.building_types(),
             "year": generator.YEAR,
             "date_range": generator.GUI_DEFAULT_DATE_RANGE,
             "operating_hours": generator.GUI_DEFAULT_HOURS,
@@ -65,11 +50,10 @@ def generate(directory, *, province, city, building, indoor_t, indoor_rh, peak_k
     """生成逐时测试负荷并写入 CSV（完整 7 列中英双语表头），返回路径与摘要。"""
     generator = _generator()
     db = generator.find_input(generator.DB_NAME)
-    book = generator.find_input(generator.BOOK_NAME)
-    if db is None or book is None:
-        raise LoadError("找不到 weather_database.db 或 coefficients.xlsx")
+    if db is None:
+        raise LoadError("找不到 weather_database.db")
     rows, summary = generator.build_rows(
-        db, book, province, city, indoor_t, indoor_rh, peak_kw, building,
+        db, province, city, indoor_t, indoor_rh, peak_kw, building,
         start_date, end_date, operating_start, operating_end, weekend_off)
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)

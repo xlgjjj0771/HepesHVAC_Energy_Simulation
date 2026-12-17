@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""使用附件中的天气数据库和负荷系数表生成电脑当前年份的逐时建筑冷负荷。
+"""使用天气数据库和内置系数生成电脑当前年份的逐时建筑冷负荷。
 
 Windows 运行：
-    python -m pip install openpyxl
     python CoolLoadGenerator.py
 
-把 weather_database.db 和 coefficients.xlsx 放在本脚本同一文件夹，
-或同一文件夹的 upload 子文件夹；找不到文件时 GUI 会提示选择。
+负荷占比和逐时系数由程序内置。把 weather_database.db 放在本脚本同一文件夹，
+或同一文件夹的 upload 子文件夹；找不到天气库时 GUI 会提示选择。
 气象数据无年份，须覆盖电脑当前年份的全部小时；周一至周五为工作日，
 周六与周日为非工作日，不按法定节假日或调休另行调整。
 仅输出 CSV；前 7 列沿用《负荷分析表》，H～L 列为五项冷负荷，M 列为开机负荷；热负荷列留空。
@@ -43,7 +42,10 @@ GUI_DEFAULT_HOURS = (8, 18)
 GUI_DEFAULT_WEEKEND_OFF = True
 ROOT = Path(__file__).resolve().parent
 DB_NAME = "weather_database.db"
-BOOK_NAME = "coefficients.xlsx"
+if __package__:
+    from .load_coefficients import PROFILES
+else:  # Standalone source script.
+    from load_coefficients import PROFILES
 
 ANALYSIS_HEADERS = [
     "月(Month)", "日(Day)", "时(Hour)", "冷负荷(kW)(CoolingLoad)",
@@ -79,77 +81,20 @@ def provinces_and_cities(db_path: Path) -> dict[str, list[str]]:
     return result
 
 
-def building_types(book_path: Path) -> list[str]:
-    try:
-        import openpyxl
-    except ImportError as exc:
-        raise RuntimeError("缺少 openpyxl。请运行：python -m pip install openpyxl") from exc
-    wb = openpyxl.load_workbook(book_path, read_only=True, data_only=True)
-    try:
-        types = sorted({str(row[1]) for row in wb["负荷构成"].iter_rows(
-            min_row=2, values_only=True) if row[1]})
-        if not types:
-            raise ValueError("负荷构成表中没有建筑类型")
-        return types
-    finally:
-        wb.close()
+def building_types() -> list[str]:
+    return sorted(PROFILES)
 
 
-def read_building_coefficients(book_path: Path, building: str):
+def read_building_coefficients(building: str):
     try:
-        import openpyxl
-    except ImportError as exc:
-        raise RuntimeError("缺少 openpyxl。请运行：python -m pip install openpyxl") from exc
-    wb = openpyxl.load_workbook(book_path, read_only=True, data_only=True)
-    try:
-        expected = {"负荷构成", "系数"}
-        if not expected.issubset(wb.sheetnames):
-            raise ValueError(f"系数表缺少工作表：{sorted(expected - set(wb.sheetnames))}")
-        composition = {}
-        building_id = None
-        for row in wb["负荷构成"].iter_rows(min_row=2, values_only=True):
-            if row[1] == building:
-                if building_id is not None and building_id != row[0]:
-                    raise ValueError(f"{building}对应多个建筑编号")
-                building_id = row[0]
-                code = str(row[2]); fraction = float(row[4]) / 100
-                if code in composition:
-                    raise ValueError(f"负荷构成重复：{code}")
-                composition[code] = fraction
-        if set(composition) != {"Q1", "Q2", "Q3", "Q4", "Q5"}:
-            raise ValueError(f"{building}负荷构成必须有 Q1～Q5")
-        if any(x < 0 for x in composition.values()) or not math.isclose(
-                sum(composition.values()), 1.0, abs_tol=1e-9):
-            raise ValueError(f"{building}负荷占比必须非负，且总和等于 100%")
-        people: dict[str, dict[int, float]] = {"工作日": {}, "非工作日": {}}
-        hours: dict[str, dict[int, float]] = {"工作日": {}, "非工作日": {}}
-        for row in wb["系数"].iter_rows(min_row=2, values_only=True):
-            if row[0] == building_id:
-                if row[1] != building or row[2] not in ("工作日", "非工作日(节假日)"):
-                    raise ValueError(f"{building}的系数表建筑名称或日类型无效")
-                kind = "工作日" if row[2] == "工作日" else "非工作日"
-                hour_cell = row[3]
-                if isinstance(hour_cell, str):
-                    start, end = hour_cell.split("~")
-                    hour = int(start.split(":")[0])
-                    if (not 0 <= hour <= 23 or start != f"{hour:02d}:00"
-                            or end != f"{(hour + 1) % 24:02d}:00"):
-                        raise ValueError(f"{building}系数时间段无效：{hour_cell}")
-                else:
-                    hour = int(hour_cell)
-                value, hour_value = float(row[4]) / 100, float(row[6]) / 100
-                if hour in people[kind]:
-                    raise ValueError(f"重复的{kind}系数：{hour}时")
-                people[kind][hour] = value
-                hours[kind][hour] = hour_value
-        if any(set(v) != set(range(24)) for v in (*people.values(), *hours.values())):
-            raise ValueError(f"{building}小时系数与两种人员系数都必须覆盖 0～23 时")
-        if any(not math.isfinite(x) or not 0 <= x <= 1
-               for values in (*people.values(), *hours.values()) for x in values.values()):
-            raise ValueError("人员/小时系数必须为 0～100% 的有限值")
-        return composition, people, hours
-    finally:
-        wb.close()
+        fractions, work_people, rest_people, work_hours, rest_hours = PROFILES[building]
+    except KeyError:
+        raise ValueError(f"未知建筑类型：{building}") from None
+    return (
+        {f"Q{i}": value for i, value in enumerate(fractions, 1)},
+        {"工作日": dict(enumerate(work_people)), "非工作日": dict(enumerate(rest_people))},
+        {"工作日": dict(enumerate(work_hours)), "非工作日": dict(enumerate(rest_hours))},
+    )
 
 
 def load_weather(db_path: Path, province: str, city: str):
@@ -279,7 +224,7 @@ def is_on_hour(hour: int, start: int | None, end: int | None) -> bool:
     return hour >= start or hour < end
 
 
-def build_rows(db_path: Path, book_path: Path, province: str, city: str,
+def build_rows(db_path: Path, province: str, city: str,
                indoor_t: float, indoor_rh: float, peak_kw: float,
                building: str = "展览会场", start_day: date | None = None,
                end_day: date | None = None, operating_start: int | None = None,
@@ -298,7 +243,7 @@ def build_rows(db_path: Path, book_path: Path, province: str, city: str,
         raise ValueError("开机与关机小时必须同时指定，且均为 0～23")
     if city not in provinces_and_cities(db_path).get(province, []):
         raise ValueError(f"{province}-{city} 不在天气库的完整城市清单中；请检查城市和数据库的完整性标记")
-    comp, people, hours = read_building_coefficients(book_path, building)
+    comp, people, hours = read_building_coefficients(building)
     weather, _ = load_weather(db_path, province, city)
     altitude, pressure = city_pressure(db_path, province, city)
     indoor_h = air_enthalpy(indoor_t, pressure, rh_percent=indoor_rh)
@@ -515,29 +460,18 @@ def gui_main():
         root.destroy(); return
     temp, rh, area, unit_load, peak_kw = parameters
     db_path = find_input(DB_NAME)
-    book_path = find_input(BOOK_NAME)
     if db_path is None:
         selected = filedialog.askopenfilename(parent=root, title="选择全国天气数据库",
                                               filetypes=[("SQLite 数据库", "*.db")])
         if not selected:
             root.destroy(); return
         db_path = Path(selected)
-    if book_path is None:
-        selected = filedialog.askopenfilename(parent=root, title="选择 coefficients.xlsx 系数表",
-                                              filetypes=[("Excel 文件", "*.xlsx")])
-        if not selected:
-            root.destroy(); return
-        book_path = Path(selected)
     try:
         city_map = provinces_and_cities(db_path)
     except Exception as exc:
         tk_notice(root, "数据文件错误", chinese_message(exc))
         root.destroy(); return
-    try:
-        types = building_types(book_path)
-    except Exception as exc:
-        tk_notice(root, "系数表错误", chinese_message(exc))
-        root.destroy(); return
+    types = building_types()
     root.title(f"{YEAR} 年建筑冷负荷生成器 V{VERSION}")
     center(root, 730, 320)
     root.resizable(False, False)
@@ -800,8 +734,7 @@ def gui_main():
             start, end = operating_hours[0] or (None, None)
             info = export_file_task(
                 root, "生成测试负荷", "generate_standalone_load", target,
-                script=str(Path(__file__).resolve()), db=str(Path(db_path).resolve()),
-                book=str(Path(book_path).resolve()), province=selected_province.get(),
+                db=str(Path(db_path).resolve()), province=selected_province.get(),
                 city=selected_city.get(), indoor_t=temp, indoor_rh=rh, peak_kw=peak_kw,
                 building=selected_building.get(), start_day=selected_start.get(),
                 end_day=selected_end.get(), operating_start=start, operating_end=end,
@@ -829,10 +762,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-gui", action="store_true", help="无图形界面运行")
     parser.add_argument("--db", type=Path, help="天气数据库路径")
-    parser.add_argument("--coeff", type=Path, help="负荷系数表路径")
     parser.add_argument("--province", default="广西")
     parser.add_argument("--city", default="南宁")
-    parser.add_argument("--building", default="展览会场", help="建筑类型，取自系数表")
+    parser.add_argument("--building", default="展览会场", help="内置建筑类型")
     parser.add_argument("--temp", type=float, default=26)
     parser.add_argument("--rh", type=float, default=50)
     parser.add_argument("--area", type=float, default=10000, help="建筑面积，m²")
@@ -853,11 +785,10 @@ def main():
         gui_main()
         return
     db_path = args.db or find_input(DB_NAME)
-    book_path = args.coeff or find_input(BOOK_NAME)
-    if not db_path or not book_path:
-        parser.error("找不到输入文件；请用 --db 和 --coeff 指定路径")
+    if not db_path:
+        parser.error("找不到天气数据库；请用 --db 指定路径")
     peak_kw = design_peak_kw(args.area, args.unit_load)
-    rows, summary = build_rows(db_path, book_path, args.province, args.city,
+    rows, summary = build_rows(db_path, args.province, args.city,
                                args.temp, args.rh, peak_kw, args.building,
                                args.start_date, args.end_date,
                                args.operating_start, args.operating_end, args.weekend_off)

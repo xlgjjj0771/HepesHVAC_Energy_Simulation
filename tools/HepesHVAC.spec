@@ -46,9 +46,13 @@ datas = (
     # 仅随包提供示例工程；用户已保存的工程不得进入安装包。
     _files(ROOT / "projects" / "示例工程", "projects/示例工程")
     + _files(ROOT / "templates", "templates")
-    + _files(ROOT / "building_load_generator_v2_16", "building_load_generator_v2_16")
+    # 负荷生成器模块编入程序；只有运行需要的天气库作为外部资源。
+    + [(str(ROOT / "building_load_generator_v2_16" / "weather_database.db"),
+        "building_load_generator_v2_16")]
     + _files(ROOT / "app" / "ui" / "resources", "resources")
-    + _files(ENGINE, ENGINE.name)
+    # 通用 COP 系数由 PyInstaller 编入程序，不随包下发可改的表或系数脚本。
+    + [(source, target) for source, target in _files(ENGINE, ENGINE.name)
+       if Path(source).name not in {"通用冷水机组cop曲线趋势表.xlsx", "chiller_coefficients.py"}]
     + [(str(ROOT / "版本更新记录.md"), ".")]
     + [(str(ROOT / "LICENSE"), ".")]
     + [(str(ROOT / "简要操作手册.pdf"), ".")]

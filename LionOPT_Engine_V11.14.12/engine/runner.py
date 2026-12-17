@@ -16,7 +16,7 @@ from openpyxl import load_workbook
 from engine.dispatch import normalize_optimizer
 from engine.dispatch.chiller_scheduling import schedule_all, startup_multiplier
 from engine.dispatch.control_strategies import MODES, M2_RESERVE, input_issues, schedule_strategy, mode_plant
-from engine.io.config import ROOT, InputPaths, equipment_references, load_plant
+from engine.io.config import InputPaths, equipment_references, load_plant
 from engine.io.dispatch_report import write_json, write_schedule_csv
 from engine.io.load_generate import inspect_cooling_load, read_intervals
 from engine.io.report_format import format_number, report_json
@@ -98,7 +98,6 @@ def _base_fingerprint(paths, plant, model_decision):
         "chiller_model": _path_digest(getattr(paths, "chiller_model", None)),
         "model_registry": _path_digest(getattr(paths, "model_registry", None)),
         "model_files": [[name, _path_digest(paths.root / name)] for name in models],
-        "peak_curve": _path_digest(ROOT / "config" / "通用冷水机组cop曲线趋势表.xlsx"),
         "model_decision": model_decision,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
