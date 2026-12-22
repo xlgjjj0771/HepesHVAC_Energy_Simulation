@@ -35,6 +35,26 @@ python -m app.main
 
 启动后在登录窗口登录。示例工程位于 `projects/示例工程`，可在应用中打开该工程体验工作流程。
 
+## Agent 操作
+
+桌面点击、登录和查看图表使用 Agent 所在客户端的 Windows 桌面控制工具。本仓库另提供本地 stdio MCP 服务，用于工程读写、负荷导入、校验、仿真和报告导出。两种通道可同时连接到同一个 Agent。
+
+安装依赖后，将以下服务加入支持 MCP 的客户端配置（把路径改成实际安装路径）：
+
+```json
+{
+  "mcpServers": {
+    "hepes-hvac": {
+      "command": "C:\\path\\to\\HepesHVAC\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "app.mcp_server"],
+      "cwd": "C:\\path\\to\\HepesHVAC"
+    }
+  }
+}
+```
+
+服务使用本机文件路径，不开放网络端口。仿真工具会运行较长时间；遇到需要人工决定的 C 级模型时会停止，不会自动降级。使用 MCP 修改已在桌面程序中打开的工程后，请在桌面程序中重新打开工程，避免旧的内存配置覆盖磁盘文件。
+
 ## 打包 Windows 版本
 
 在已安装上述依赖的环境中，从仓库根目录执行：
