@@ -212,8 +212,9 @@ def test_save_as_rejects_nonempty_external_folder(app, users_file, tmp_path, mon
     destination.mkdir()
     existing = destination / "原有文件.txt"
     existing.write_text("原有内容", encoding="utf-8")
+    monkeypatch.setattr(module.QInputDialog, "getText", lambda *a, **k: (destination.name, True))
     monkeypatch.setattr(module.QFileDialog, "getExistingDirectory",
-                        staticmethod(lambda *args, **kwargs: str(destination)))
+                        staticmethod(lambda *args, **kwargs: str(destination.parent)))
     warnings = []
     monkeypatch.setattr(module.QMessageBox, "warning",
                         staticmethod(lambda *args, **kwargs: warnings.append(args[2])))
@@ -221,7 +222,7 @@ def test_save_as_rejects_nonempty_external_folder(app, users_file, tmp_path, mon
     window = module.MainWindow(str(source), username="alice")
     try:
         assert window.save_as() is False
-        assert warnings and "非空" in warnings[-1]
+        assert warnings and "同名" in warnings[-1]
         assert existing.read_text(encoding="utf-8") == "原有内容"
         assert not list(destination.glob("*project.json"))
     finally:

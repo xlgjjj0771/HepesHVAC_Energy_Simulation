@@ -31,7 +31,7 @@ from app.ui.history_dialog import STATUS_LABELS
 from app.ui.load_dialog import LoadGeneratorDialog, LoadResultDialog, TerminalActionsDialog
 from app.ui.load_preview import LoadPreviewPanel
 from app.ui.login_dialog import UserAdminDialog
-from app.ui.project_dialog import ProjectListDialog, remember_recent
+from app.ui.project_dialog import ProjectListDialog, remember_recent, select_save_as_target
 from app.ui.result_dialog import ResultDialog
 from app.ui.run_dialog import (AlphaSettingsDialog, RunSettingsDialog, SettingsAuthDialog,
                                TowerCoefficientDialog, WetBulbChwCorrectionDialog)
@@ -909,19 +909,11 @@ class MainWindow(QMainWindow):
     def save_as(self):
         if not self.project:
             return False
+        start = self.root.parent if self.root is not None else self.user_root
+        target = select_save_as_target(self, start)
+        if target is None:
+            return False
         self._commit_hydraulic()
-        start = str(self.root.parent if self.root is not None else self.user_root)
-        folder = QFileDialog.getExistingDirectory(
-            self, "另存为工程文件夹（可点击“新建文件夹”）", start)
-        if not folder:
-            return False
-        target = Path(folder)
-        if self.root is not None and target.resolve() == Path(self.root).resolve():
-            QMessageBox.information(self, "另存为", "目标文件夹与当前工程相同，未执行另存。")
-            return False
-        if target.exists() and any(target.iterdir()):
-            QMessageBox.warning(self, "目录非空", f"{target} 非空，请选择或新建空文件夹。")
-            return False
         project = copy.deepcopy(self.project)
         if target.name:
             project["project"]["name"] = target.name
@@ -937,15 +929,9 @@ class MainWindow(QMainWindow):
                                  project=project, source=str(source) if source else None,
                                  target=str(staged)) is None:
                     return False
-                existed = target.is_dir()
-                if existed:
-                    target.rmdir()  # 若复制期间有人写入目标，则保留其文件并报错。
-                try:
-                    staged.rename(target)
-                except OSError:
-                    if existed:
-                        target.mkdir(exist_ok=True)
-                    raise
+                if target.exists() or target.is_symlink():
+                    raise FileExistsError(f"同名文件或文件夹已存在：{target}")
+                staged.rename(target)
         except (OSError, TaskFailed) as exc:
             QMessageBox.warning(self, "另存失败", chinese_message(exc))
             return False

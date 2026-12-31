@@ -1,13 +1,14 @@
 """工程列表对话框：从工程库与最近打开记录中选择要打开的工程。"""
 
 import json
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog,
-                               QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
+                               QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMessageBox, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from app.ui.localization import chinese_message
@@ -72,6 +73,30 @@ def _within(directory, roots):
             continue
         return True
     return False
+
+
+def select_save_as_target(parent, start):
+    """先确定工程名，再选择父目录；不占用或覆盖已有目录。"""
+    name, ok = QInputDialog.getText(parent, "另存为", "工程名称")
+    if not ok:
+        return None
+    name = name.strip()
+    if (not name or name.endswith(".") or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+            or re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])", name.split(".")[0])):
+        QMessageBox.warning(parent, "另存为", "请输入有效的工程名称，不能包含路径分隔符、非法字符或系统保留名称。")
+        return None
+    directory = QFileDialog.getExistingDirectory(parent, "选择工程存放地址", str(start))
+    if not directory:
+        return None
+    try:
+        target = Path(directory).resolve() / name
+        if target.exists() or target.is_symlink():
+            QMessageBox.warning(parent, "另存为", f"同名文件或文件夹已存在：{target}。请选择其他位置或名称。")
+            return None
+    except OSError as exc:
+        QMessageBox.warning(parent, "另存为失败", chinese_message(exc))
+        return None
+    return target
 
 
 class ProjectListDialog(QDialog):

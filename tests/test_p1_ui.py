@@ -1509,13 +1509,26 @@ def test_save_as_copies_project_to_new_folder(app, tmp_path, monkeypatch):
     source = tmp_path / "源工程"
     shutil.copytree(EXAMPLE, source, ignore=shutil.ignore_patterns("output"))
     destination = tmp_path / "另存工程"
-    destination.mkdir()
-    monkeypatch.setattr(module.QFileDialog, "getExistingDirectory",
-                        lambda *args, **kwargs: str(destination))
+    prompts = []
+
+    def enter_name(*args, **kwargs):
+        prompts.append("name")
+        return "另存工程", True
+
+    def select_parent(*args, **kwargs):
+        assert prompts == ["name"]
+        assert not destination.exists()
+        prompts.append("parent")
+        return str(tmp_path)
+
+    monkeypatch.setattr(module.QInputDialog, "getText", enter_name)
+    monkeypatch.setattr(module.QFileDialog, "getExistingDirectory", select_parent)
     window = MainWindow(str(source))
     try:
         assert window.save_as() is True
         assert window.root == destination
+        assert prompts == ["name", "parent"]
+        assert source.is_dir()
         saved = schema.load(destination / "另存工程project.json")
         assert saved["project"]["name"] == "另存工程"
         assert len(saved["devices"]) == len(window.project["devices"])
@@ -1532,10 +1545,11 @@ def test_save_as_allows_folder_outside_signed_in_users_projects(app, tmp_path, m
     source = tmp_path / "用户工程" / "源工程"
     shutil.copytree(EXAMPLE, source, ignore=shutil.ignore_patterns("output"))
     destination = tmp_path / "任意本地路径" / "另存工程"
-    destination.mkdir(parents=True)
+    destination.parent.mkdir(parents=True)
     monkeypatch.setattr(module, "PROJECTS_DIR", tmp_path / "用户工程")
+    monkeypatch.setattr(module.QInputDialog, "getText", lambda *a, **k: (destination.name, True))
     monkeypatch.setattr(module.QFileDialog, "getExistingDirectory",
-                        lambda *args, **kwargs: str(destination))
+                        lambda *args, **kwargs: str(destination.parent))
     window = MainWindow(str(source))
     try:
         window._apply_identity("test_user")

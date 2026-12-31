@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
 
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox  # noqa: E402
 
 from app.services import project_store  # noqa: E402
 from app.ui import main_window as module  # noqa: E402
@@ -91,6 +91,42 @@ def test_management_dialog_new_project_button(app, tmp_path):
         assert dialog.result() == QDialog.DialogCode.Accepted
     finally:
         dialog.close()
+
+
+@pytest.mark.parametrize("name,accepted,folder_selected,existing,expected", [
+    ("取消", False, True, None, False),
+    ("", True, True, None, False),
+    ("../越界", True, True, None, False),
+    ("CON", True, True, None, False),
+    ("工程.", True, True, None, False),
+    ("保留", True, False, None, False),
+    ("已有", True, True, "directory", False),
+    ("已有", True, True, "file", False),
+    ("新工程", True, True, None, True),
+])
+def test_save_as_target_dialog(app, tmp_path, monkeypatch, name, accepted,
+                               folder_selected, existing, expected):
+    from app.ui.project_dialog import select_save_as_target
+
+    if existing == "directory":
+        (tmp_path / name).mkdir()
+    elif existing == "file":
+        (tmp_path / name).write_text("original", encoding="utf-8")
+    prompts = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (name, accepted))
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory",
+                        lambda *a, **k: prompts.append("parent") or (str(tmp_path) if folder_selected else ""))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.Ok)
+    before = set(tmp_path.iterdir())
+    result = select_save_as_target(None, tmp_path)
+    assert result == (tmp_path / name if expected else None)
+    assert set(tmp_path.iterdir()) == before  # 询问阶段从不创建或覆盖目标。
+    if not accepted or name in ("", "../越界", "CON", "工程."):
+        assert not prompts
+    else:
+        assert prompts == ["parent"]
+    if existing == "file":
+        assert (tmp_path / name).read_text(encoding="utf-8") == "original"
 
 
 def test_dialog_open_other_location(app, tmp_path, monkeypatch):
