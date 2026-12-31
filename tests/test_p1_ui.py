@@ -380,7 +380,8 @@ def test_system_dialog_peak_load_auto_writes_back(app, tmp_path):
     # 无负荷文件：保留工程填写值，且保存校验允许 0。
     empty_project = schema.blank_project("空负荷工程")
     empty_dialog = SystemDialog(empty_project, tmp_path)
-    assert empty_dialog.widgets["design_peak_load_kw"].value() == 1000.0
+    assert empty_dialog.widgets["design_peak_load_kw"].value() == 0.0
+    assert not empty_dialog.widgets["design_peak_load_kw"].text().strip()
     empty_dialog.widgets["design_peak_load_kw"].setValue(0.0)
     empty_dialog.accept()
     assert empty_project["system"]["design_peak_load_kw"] == 0.0
@@ -1511,23 +1512,19 @@ def test_save_as_copies_project_to_new_folder(app, tmp_path, monkeypatch):
     destination = tmp_path / "另存工程"
     prompts = []
 
-    def enter_name(*args, **kwargs):
-        prompts.append("name")
-        return "另存工程", True
-
-    def select_parent(*args, **kwargs):
-        assert prompts == ["name"]
+    def select_location(parent, start, default_name):
+        assert start == source.parent
+        assert default_name == window.project["project"]["name"]
         assert not destination.exists()
-        prompts.append("parent")
-        return str(tmp_path)
+        prompts.append("location_and_name")
+        return str(tmp_path), destination.name
 
-    monkeypatch.setattr(module.QInputDialog, "getText", enter_name)
-    monkeypatch.setattr(module.QFileDialog, "getExistingDirectory", select_parent)
+    monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location", select_location)
     window = MainWindow(str(source))
     try:
         assert window.save_as() is True
         assert window.root == destination
-        assert prompts == ["name", "parent"]
+        assert prompts == ["location_and_name"]
         assert source.is_dir()
         saved = schema.load(destination / "另存工程project.json")
         assert saved["project"]["name"] == "另存工程"
@@ -1539,6 +1536,106 @@ def test_save_as_copies_project_to_new_folder(app, tmp_path, monkeypatch):
         window.close()
 
 
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_save_as_overwrite_requires_confirmation(app, tmp_path, monkeypatch, confirmed):
+    from app.ui import main_window as module
+
+    source = tmp_path / "源工程"
+    target = tmp_path / "已有工程"
+    project_store.create(source, source.name)
+    project_store.create(target, target.name)
+    (source / "input" / "source.txt").write_text("new", encoding="utf-8")
+    (target / "input" / "old.txt").write_text("old", encoding="utf-8")
+    (target / "output").mkdir()
+    (target / "output" / "old-cache.txt").write_text("old cache", encoding="utf-8")
+    monkeypatch.setattr(module, "RECENT_PROJECTS_FILE", tmp_path / "recent.json")
+    window = MainWindow(str(source))
+    try:
+        source_file = project_store.find_project_file(source)
+        original = source_file.read_bytes()
+        monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location",
+                            lambda *a, **k: (str(target.parent), target.name))
+        questions = []
+        def question(*args):
+            questions.append(args)
+            assert args[-1] == QMessageBox.No
+            return QMessageBox.Yes if confirmed else QMessageBox.No
+        monkeypatch.setattr(QMessageBox, "question", question)
+        assert window.save_as() is confirmed
+        assert len(questions) == 1
+        assert source_file.read_bytes() == original
+        assert (source / "input" / "source.txt").read_text(encoding="utf-8") == "new"
+        assert not list(tmp_path.glob(".lion-overwrite-*"))
+        if confirmed:
+            assert window.root == target and window.control_page.root == target
+            assert (target / "input" / "source.txt").read_text(encoding="utf-8") == "new"
+            assert not (target / "input" / "old.txt").exists()
+            assert not (target / "output" / "old-cache.txt").exists()
+            assert project_store.open_project(target)["project"]["name"] == target.name
+        else:
+            assert window.root == source
+            assert (target / "input" / "old.txt").read_text(encoding="utf-8") == "old"
+            assert (target / "output" / "old-cache.txt").exists()
+    finally:
+        window.dirty = False
+        window.close()
+        app.processEvents()
+
+
+def test_save_as_same_project_is_save_and_keeps_cache(app, tmp_path, monkeypatch):
+    from app.ui import main_window as module
+
+    root = tmp_path / "原工程"
+    project_store.create(root, root.name)
+    monkeypatch.setattr(module, "RECENT_PROJECTS_FILE", tmp_path / "recent.json")
+    window = MainWindow(str(root))
+    try:
+        cache = root / "output" / "M0" / "result_cache.json"
+        cache.parent.mkdir(parents=True)
+        cache.write_bytes(b"cache-marker")
+        monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location",
+                            lambda *a, **k: (str(root.parent), root.name))
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+        assert window.save_as()
+        assert window.root == root and window.control_page.root == root
+        assert cache.read_bytes() == b"cache-marker"
+    finally:
+        window.dirty = False
+        window.close()
+        app.processEvents()
+
+
+def test_save_as_rebinds_all_project_pages(app, tmp_path, monkeypatch):
+    from app.ui import main_window as module
+
+    source = tmp_path / "源工程"
+    target = tmp_path / "副本工程"
+    project_store.create(source, source.name)
+    monkeypatch.setattr(module, "RECENT_PROJECTS_FILE", tmp_path / "recent.json")
+    window = MainWindow(str(source))
+    try:
+        window.open_control_mode()
+        window.open_solution_show()
+        window.open_control_mode()
+        old_state = window._page_refresh_state()
+        monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location",
+                            lambda *a, **k: (str(target.parent), target.name))
+        assert window.save_as()
+        assert window.root == target
+        assert window._page_refresh_state() != old_state
+        assert window.control_page.root == target
+        assert window.solution_page.root == target
+        assert window.save()
+        window.open_control_mode()
+        assert window.control_page.root == target
+        window.open_solution_show()
+        assert window.solution_page.root == target
+    finally:
+        window.dirty = False
+        window.close()
+        app.processEvents()
+
+
 def test_save_as_allows_folder_outside_signed_in_users_projects(app, tmp_path, monkeypatch):
     from app.ui import main_window as module
 
@@ -1547,9 +1644,8 @@ def test_save_as_allows_folder_outside_signed_in_users_projects(app, tmp_path, m
     destination = tmp_path / "任意本地路径" / "另存工程"
     destination.parent.mkdir(parents=True)
     monkeypatch.setattr(module, "PROJECTS_DIR", tmp_path / "用户工程")
-    monkeypatch.setattr(module.QInputDialog, "getText", lambda *a, **k: (destination.name, True))
-    monkeypatch.setattr(module.QFileDialog, "getExistingDirectory",
-                        lambda *args, **kwargs: str(destination.parent))
+    monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location",
+                        lambda *a, **k: (str(destination.parent), destination.name))
     window = MainWindow(str(source))
     try:
         window._apply_identity("test_user")

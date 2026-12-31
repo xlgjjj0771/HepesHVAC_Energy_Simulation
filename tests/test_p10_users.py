@@ -212,9 +212,8 @@ def test_save_as_rejects_nonempty_external_folder(app, users_file, tmp_path, mon
     destination.mkdir()
     existing = destination / "原有文件.txt"
     existing.write_text("原有内容", encoding="utf-8")
-    monkeypatch.setattr(module.QInputDialog, "getText", lambda *a, **k: (destination.name, True))
-    monkeypatch.setattr(module.QFileDialog, "getExistingDirectory",
-                        staticmethod(lambda *args, **kwargs: str(destination.parent)))
+    monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location",
+                        lambda *a, **k: (str(destination.parent), destination.name))
     warnings = []
     monkeypatch.setattr(module.QMessageBox, "warning",
                         staticmethod(lambda *args, **kwargs: warnings.append(args[2])))

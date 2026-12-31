@@ -771,6 +771,14 @@ def test_engine_mode_result_cache_reuse_and_invalidate(tmp_path, monkeypatch):
     report = json.loads((target / "output" / "mode_comparison.json").read_text(encoding="utf-8"))
     assert report["reused_modes"] == ["M0"]
 
+    cache = target / "output" / "M0" / "result_cache.json"
+    prior = cache.read_bytes()
+    project["project"]["name"] = "仅改工程名"
+    project_store.save(project, target)
+    audit_export.export(project, target)
+    assert engine_adapter.calculate(target, ("M0",), optimizer="milp_pso")["reused_modes"] == ["M0"]
+    assert cache.read_bytes() == prior and calls == ["M0"]
+
     project["control"]["M2"]["cw_delta_c"] = 4.0
     project_store.save(project, target)
     audit_export.export(project, target)
@@ -881,3 +889,196 @@ def test_audit_and_dispatch_publish_only_completed_work_and_reuse_cache(app, tmp
     assert (target / "output" / "M0" / "result_cache.json").is_file()
     assert calculate()["reused_modes"] == ["M0"]
     assert not list(target.glob(".lion-run-*"))
+
+
+def test_stale_backup_without_pending_marker_cannot_replace_saved_output(tmp_path):
+    target = tmp_path / "工程"
+    project_store.create(target, target.name)
+    output = _seed_output(target, "current saved result")
+    backup = result_service.backup_dir(target)
+    backup.mkdir()
+    (backup / "mode_comparison.json").write_text("stale result", encoding="utf-8")
+    result_service.restore_saved_results(target)
+    assert (output / "mode_comparison.json").read_text(encoding="utf-8") == "current saved result"
+
+
+def test_prepare_unsaved_results_replaces_orphan_backup_with_current_result(tmp_path):
+    target = tmp_path / "工程"
+    project_store.create(target, target.name)
+    output = _seed_output(target, "current")
+    orphan = result_service.backup_dir(target)
+    orphan.mkdir()
+    (orphan / "mode_comparison.json").write_text("stale", encoding="utf-8")
+    assert result_service.prepare_unsaved_results(target)
+    assert result_service.pending_marker_path(target).is_file()
+    _seed_output(target, "unsaved")
+    assert result_service.prepare_unsaved_results(target)
+    result_service.restore_saved_results(target)
+    assert (output / "mode_comparison.json").read_text(encoding="utf-8") == "current"
+
+
+def test_save_completed_before_marker_cleanup_preserves_new_output(tmp_path):
+    target = tmp_path / "工程"
+    project = project_store.create(target, target.name)
+    output = _seed_output(target, "saved")
+    assert result_service.prepare_unsaved_results(target)
+    _seed_output(target, "new valid result")
+    # Simulate a crash after persisting project.json but before removing the marker.
+    project["system"]["flow_model_alpha"] = .72
+    project_store.save(project, target)
+    result_service.restore_saved_results(target)
+    assert (output / "mode_comparison.json").read_text(encoding="utf-8") == "new valid result"
+    assert not result_service.pending_marker_path(target).exists()
+    assert not result_service.backup_dir(target).exists()
+
+
+def test_prepare_unsaved_results_backup_failure_keeps_current_output(tmp_path, monkeypatch):
+    target = tmp_path / "工程"
+    project_store.create(target, target.name)
+    output = _seed_output(target, "saved")
+    def fail(*args, **kwargs):
+        raise OSError("backup failed")
+    monkeypatch.setattr(result_service.shutil, "copytree", fail)
+    assert not result_service.prepare_unsaved_results(target)
+    assert not result_service.pending_marker_path(target).exists()
+    assert (output / "mode_comparison.json").read_text(encoding="utf-8") == "saved"
+
+
+@pytest.mark.parametrize("has_previous", [True, False])
+def test_save_as_transfers_latest_and_restores_original(app, tmp_path, monkeypatch, has_previous):
+    source = tmp_path / "原工程"
+    target = tmp_path / "新工程"
+    project_store.create(source, source.name)
+    window = MainWindow(str(source))
+    window.recent_file = tmp_path / "recent.json"
+    original = project_store.find_project_file(source).read_bytes()
+    try:
+        if has_previous:
+            _seed_output(source, '{"version": "saved"}')
+        assert result_service.prepare_unsaved_results(source)
+        _seed_output(source, '{"version": "latest"}')
+        cache = source / "output" / "M2" / "result_cache.json"
+        cache.parent.mkdir(parents=True)
+        cache.write_bytes(b"latest-cache")
+        window.project["system"]["design_peak_load_kw"] = 1234.0
+        window.mark_dirty()
+        monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location",
+                            lambda *a, **k: (str(target.parent), target.name))
+        assert window.save_as()
+        assert window.root == target and not window.dirty
+        assert project_store.find_project_file(source).read_bytes() == original
+        assert project_store.open_project(target)["system"]["design_peak_load_kw"] == 1234.0
+        assert (target / "output" / "M2" / "result_cache.json").read_bytes() == b"latest-cache"
+        assert (target / "output" / "mode_comparison.json").read_text(encoding="utf-8") == '{"version": "latest"}'
+        if has_previous:
+            assert (source / "output" / "mode_comparison.json").read_text(encoding="utf-8") == '{"version": "saved"}'
+            assert not cache.exists()
+        else:
+            assert not (source / "output").exists()
+        for directory in (source, target):
+            assert not result_service.pending_marker_path(directory).exists()
+            assert not result_service.backup_dir(directory).exists()
+    finally:
+        window.dirty = False
+        window.close()
+        app.processEvents()
+
+def test_save_as_publish_failure_keeps_source_transaction(app, tmp_path, monkeypatch):
+    source = tmp_path / "源工程"
+    target = tmp_path / "新工程"
+    project_store.create(source, source.name)
+    window = MainWindow(str(source))
+    try:
+        _seed_output(source, '{"version": "saved"}')
+        assert result_service.prepare_unsaved_results(source)
+        _seed_output(source, '{"version": "latest"}')
+        window.mark_dirty()
+        monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location",
+                            lambda *a, **k: (str(target.parent), target.name))
+        monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.Ok)
+        def fail_publish(*args):
+            raise OSError("simulated publish failure")
+        monkeypatch.setattr(project_store, "publish_saved_project", fail_publish)
+        assert not window.save_as()
+        assert window.root == source and window.dirty
+        assert not target.exists()
+        assert result_service.pending_marker_path(source).is_file()
+        assert (result_service.backup_dir(source) / "mode_comparison.json").read_text(encoding="utf-8") == '{"version": "saved"}'
+        assert (source / "output" / "mode_comparison.json").read_text(encoding="utf-8") == '{"version": "latest"}'
+    finally:
+        window.dirty = False
+        window.close()
+        app.processEvents()
+
+
+def test_project_name_is_only_excluded_fingerprint_value(tmp_path):
+    """仅系统基础参数的项目名称值不参与指纹，其他内容继续校验。"""
+    from openpyxl import Workbook
+    path = tmp_path / "audit.xlsx"
+    book = Workbook()
+    system = book.active
+    system.title = "系统与运行参数"
+    equipment = book.create_sheet("设备配置")
+    system.append(("基础", "项目名称", "项目甲", "—", "填写实际项目名称"))
+    system.append(("基础", "系统设计峰值冷负荷", 500))
+    equipment.append(("基础", "项目名称", "设备名称不例外"))
+    def digest():
+        book.save(path)
+        return engine_runner._config_digest(path)
+    original = digest()
+    system["C1"] = "项目乙"
+    assert digest() == original
+    system["C1"] = None
+    assert digest() == original
+    system["C2"] = 501
+    assert digest() != original
+    system["C2"] = 500
+    equipment["C1"] = "设备变化"
+    assert digest() != original
+    equipment["C1"] = "设备名称不例外"
+    system["D1"] = "变更单位"
+    assert digest() != original
+    system["D1"] = "—"
+    system["A1"] = "其他类别"
+    assert digest() != original
+    book.close()
+
+def test_renamed_save_as_preserves_all_actual_mode_results(app, tmp_path, monkeypatch):
+    from app.domain.modes import MODE_ORDER
+
+    source = tmp_path / "原工程"
+    target = tmp_path / "改名工程"
+    shutil.copytree(EXAMPLE, source, ignore=shutil.ignore_patterns("output", "runs", "models"))
+    project = project_store.open_project(source)
+    project["project"]["name"] = source.name
+    project["devices"] = [d for d in project["devices"]
+                          if d["id"] in ("CH-01", "CHWP-01", "CWP-01", "CT-01", "LOAD-01")]
+    project["system"]["design_peak_load_kw"] = 550.0  # matches the imported profile peak
+    project["load"].update(source="import", file="two-hours.csv", active=True)
+    (source / "input" / "Cooling Load" / "two-hours.csv").write_text(
+        "时间,冷负荷,湿球温度,干球温度\n2026-07-01 08:00,500,25,32\n2026-07-01 09:00,550,25,32\n",
+        encoding="utf-8-sig")
+    project_store.save(project, source)
+    audit_export.export(project, source)
+    first = engine_adapter.calculate(source, MODE_ORDER)
+    assert first["reused_modes"] == []
+    assert all(r["valid_intervals"] == 2 for r in first["comparison"]), first["comparison"]
+    original = {m: (source / "output" / m / "result_cache.json").read_bytes() for m in MODE_ORDER}
+    window = MainWindow(str(source))
+    window.recent_file = tmp_path / "recent.json"
+    try:
+        monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location",
+                            lambda *a, **k: (str(target.parent), target.name))
+        assert window.save_as()
+        assert window.root == target
+    finally:
+        window.dirty = False
+        window.close()
+        app.processEvents()
+    copy = project_store.open_project(target)
+    assert copy["project"]["name"] == target.name
+    audit_export.export(copy, target)
+    second = engine_adapter.calculate(target, MODE_ORDER)
+    assert second["reused_modes"] == list(MODE_ORDER)
+    assert {m: (target / "output" / m / "result_cache.json").read_bytes() for m in MODE_ORDER} == original
+    assert {m: (source / "output" / m / "result_cache.json").read_bytes() for m in MODE_ORDER} == original

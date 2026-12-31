@@ -245,19 +245,17 @@ def supply_temperature_rule_cap(load_kw: float, plant: dict,
     """Return the load-temperature rule's upper bound for M4/M5 search."""
     rows = plant["by_row"]
     peak = rows[6]
-    minimum = sum(item["额定制冷量"] * item["最小负荷率"] / 100
-                  for item in plant["equipment"].values()
-                  if item["kind"] == "主机" and item.get("备用设备") != "是")
-    r0 = minimum / peak
-    if r0 >= 1:
-        raise ValueError("Minimum configured cooling exceeds the design peak")
-    fraction = load_kw / peak
-    if fraction <= r0:
-        supply = float(rows[11])
-    elif fraction >= 1:
+    # Building-side anchors only. Runner resolves the effective valley once
+    # from the entire input. The 10% lower anchor applies only to the
+    # temperature curve, not to the actual cooling load or equipment staging.
+    valley = min(peak, max(.1 * peak, float(plant.get("effective_valley_load_kw",
+                                                    plant.get("system", {}).get("全年谷值负荷") or 0.))))
+    if load_kw >= peak:
         supply = float(rows[10])
+    elif load_kw <= valley:
+        supply = float(rows[11])
     else:
-        supply = rows[10] + (rows[11] - rows[10]) * (1 - fraction) / (1 - r0)
+        supply = rows[10] + (rows[11] - rows[10]) * (peak - load_kw) / (peak - valley)
     system = plant.get("system", {})
     coefficient = float(system.get("湿球-冷冻水修正系数") or 0)
     reference = float(system.get("参考湿球温度") or 20)

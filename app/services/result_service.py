@@ -177,15 +177,27 @@ def backup_dir(root):
     return Path(root) / BACKUP_DIRNAME
 
 
+def _saved_project_mtime(root):
+    from app.services import project_store
+    try:
+        return project_store.find_project_file(root).stat().st_mtime_ns
+    except OSError:
+        return None
+
+
 def mark_results_pending(root):
-    """计算结果基于未保存的工程状态时打标记；保存工程后清除。"""
+    """未保存结果的事务标记；同一事务不更新原保存时间。"""
     if root is None:
-        return
+        return False
     try:
         output_dir(root).mkdir(parents=True, exist_ok=True)
-        pending_marker_path(root).write_text("unsaved", encoding="utf-8")
+        marker = pending_marker_path(root)
+        if not marker.is_file():
+            marker.write_text(json.dumps({"saved_project_mtime_ns": _saved_project_mtime(root)}),
+                              encoding="utf-8")
+        return True
     except OSError:
-        pass
+        return False
 
 
 def clear_results_pending(root):
@@ -198,25 +210,63 @@ def clear_results_pending(root):
 
 
 def backup_results(root):
-    """未保存工程开始计算前，备份当前已保存结果；已有备份时保留最早的备份。"""
+    """保护本事务开始前的已保存结果；无事务标记的老备份不再有恢复权限。"""
     if root is None:
-        return
+        return False
     output = output_dir(root)
     backup = backup_dir(root)
-    if backup.is_dir() or pending_marker_path(root).is_file() or not output.is_dir():
-        return
+    if pending_marker_path(root).is_file():
+        return True
     try:
-        shutil.copytree(output, backup)
-        marker = backup / PENDING_MARKER
-        if marker.exists():
-            marker.unlink()
+        if backup.is_dir():
+            shutil.rmtree(backup)
+        if output.is_dir():
+            shutil.copytree(output, backup)
+        return True
     except OSError:
-        shutil.rmtree(backup, ignore_errors=True)
+        # 备份未成功则不能启动可能替换当前有效输出的计算。
+        return False
+
+
+def prepare_unsaved_results(root):
+    return backup_results(root) and mark_results_pending(root)
+
+
+def _pending_results_saved_after(root, marker):
+    # 保存已成功但进程在清理标记前退出：以已落盘工程为准。
+    current_mtime = _saved_project_mtime(root)
+    try:
+        value = json.loads(marker.read_text(encoding="utf-8"))
+        prior_mtime = value.get("saved_project_mtime_ns") if isinstance(value, dict) else None
+        saved_after = (current_mtime is not None and prior_mtime is not None
+                       and current_mtime != prior_mtime)
+    except (OSError, ValueError):
+        # 兼容旧的纯文本标记，不改动历史指纹。
+        try:
+            saved_after = (current_mtime is not None and current_mtime > marker.stat().st_mtime_ns)
+        except OSError:
+            saved_after = False
+    return saved_after
+
+
+def saved_output_dir(root):
+    """只读定位已保存版本的结果；管理列表复制不触发原工程恢复。"""
+    marker = pending_marker_path(root)
+    if marker.is_file() and not _pending_results_saved_after(root, marker):
+        return backup_dir(root)
+    return output_dir(root)
 
 
 def restore_saved_results(root):
-    """恢复计算前的已保存结果；没有备份时清除本次未保存结果。"""
+    """只在确有未保存事务时恢复该事务开始前的结果。"""
     if root is None:
+        return
+    marker = pending_marker_path(root)
+    if not marker.is_file():
+        return  # 孤立旧备份不允许覆盖当前工程的有效结果。
+    if _pending_results_saved_after(root, marker):
+        clear_results_pending(root)
+        drop_saved_results(root)
         return
     output = output_dir(root)
     backup = backup_dir(root)
@@ -228,8 +278,7 @@ def restore_saved_results(root):
             shutil.copytree(backup, output, dirs_exist_ok=True)
             shutil.rmtree(backup, ignore_errors=True)
         return
-    if pending_marker_path(root).is_file():
-        shutil.rmtree(output, ignore_errors=True)
+    shutil.rmtree(output, ignore_errors=True)
 
 
 def drop_saved_results(root):

@@ -522,7 +522,10 @@ class ControlModePage(QWidget):
         if not self.project:
             return
         value = source.currentData()
-        self.project.setdefault("run", {})["optimizer"] = value
+        run = self.project.setdefault("run", {})
+        if value is not None and run.get("optimizer") != value:
+            run["optimizer"] = value
+            self.window.mark_dirty(refresh_view=False)
 
     def _load_optimizer_from_project(self):
         # 仅 M4 卡片提供可选的寻优方法。
@@ -558,10 +561,13 @@ class ControlModePage(QWidget):
         collected = self._collect_mode(mode)
         if collected is None:
             return False
-        self.project.setdefault("control", {})[mode] = collected
-        self.window.mark_dirty()
+        controls = self.project.setdefault("control", {})
+        changed = controls.get(mode) != collected
+        if changed:
+            controls[mode] = collected
+            self.window.mark_dirty()
         card.status_label.setText("已保存")
-        self._log("INFO", f"{mode} 控制参数已保存")
+        self._log("INFO", f"{mode} 控制参数" + ("已保存" if changed else "未变化，沿用原设置"))
         return True
 
     def _collect_mode(self, mode):
@@ -642,6 +648,9 @@ class ControlModePage(QWidget):
             QMessageBox.warning(self, "无法运行计算", chinese_message(exc))
             return
         optimizer = self.optimizer_combo.currentData()
+        if self.window.dirty and not result_service.prepare_unsaved_results(self.root):
+            self._warn("无法保护此前已保存的计算结果，本次未开始计算。")
+            return
         self._busy = True
         self.window._set_busy(True, "control")
         self._running_modes = tuple(modes)
@@ -651,9 +660,6 @@ class ControlModePage(QWidget):
                           f"（含人工开机）；寻优方法 {optimizer}")
         # 复用主窗口右下角“已用时”时钟与滚动进度条。
         window = self.window
-        # 未保存工程计算前备份已保存结果，退出不保存时用于恢复。
-        if window.dirty:
-            result_service.backup_results(self.root)
         window._run_clock = time.monotonic()
         window.run_clock_label.setText("已用时 0 s")
         window.run_timer.start()
@@ -743,6 +749,7 @@ class ControlModePage(QWidget):
         if self.window.dirty:
             result_service.mark_results_pending(self.window.root)
         else:
+            result_service.clear_results_pending(self.window.root)
             result_service.drop_saved_results(self.window.root)
 
     def _on_cancelled(self):

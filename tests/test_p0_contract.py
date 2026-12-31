@@ -92,3 +92,42 @@ def test_save_as_into_subdirectory_excludes_the_destination(tmp_path):
     assert (destination / "input" / "原始数据.txt").is_file()
     assert not (destination / destination.name).exists()
     assert project_store.open_project(destination)["project"]["name"] == "源工程"
+
+
+def test_publish_saved_project_failed_overwrite_restores_original(tmp_path, monkeypatch):
+    from app.services import project_store
+    from pathlib import Path
+    import pytest
+
+    staged, target = tmp_path / "staged", tmp_path / "existing"
+    project_store.create(staged, target.name)
+    project_store.create(target, target.name)
+    (target / "marker.txt").write_text("original", encoding="utf-8")
+    original_rename = Path.rename
+    def fail_staged_rename(self, destination):
+        if self == staged:
+            raise OSError("simulated publication failure")
+        return original_rename(self, destination)
+    monkeypatch.setattr(Path, "rename", fail_staged_rename)
+    with pytest.raises(OSError, match="simulated publication failure"):
+        project_store.publish_saved_project(staged, target, overwrite=True)
+    assert (target / "marker.txt").read_text(encoding="utf-8") == "original"
+    assert staged.is_dir()
+    assert not list(tmp_path.glob(".lion-overwrite-*"))
+
+def test_copy_saved_project_does_not_copy_unsaved_results(tmp_path):
+    from app.services import result_service
+    source = tmp_path / "source"
+    target = tmp_path / "destination"
+    project = project_store.create(source, source.name)
+    output = source / "output"
+    output.mkdir()
+    (output / "result.txt").write_text("saved", encoding="utf-8")
+    assert result_service.prepare_unsaved_results(source)
+    (output / "result.txt").write_text("latest", encoding="utf-8")
+    project_store.save_as(project, source, target, saved_only=True)
+    assert (target / "output" / "result.txt").read_text(encoding="utf-8") == "saved"
+    assert (output / "result.txt").read_text(encoding="utf-8") == "latest"
+    assert result_service.pending_marker_path(source).exists()
+    assert not result_service.pending_marker_path(target).exists()
+    assert not result_service.backup_dir(target).exists()

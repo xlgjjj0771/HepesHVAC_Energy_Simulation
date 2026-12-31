@@ -182,10 +182,10 @@ def _statistics(records):
     return {"rows": len(records), "zero_rows": zero_rows, "gaps": gaps}
 
 
-_PEAK_CACHE = {}  # (路径, 修改时间, 大小) -> 峰值负荷
+_PEAK_CACHE = {}  # (路径, 修改时间, 大小) -> (峰值, 最小正负荷或None)
 
 
-def building_load_peak(path):
+def _building_load_extrema(path):
     """建筑负荷总的最大值（kW）= max{0, 冷负荷最大值}。
 
     文件缺失、不可解析或没有数据时返回 0.0；冷负荷负值在解析时已被拒绝，
@@ -195,17 +195,27 @@ def building_load_peak(path):
     try:
         stat = path.stat()
     except OSError:
-        return 0.0
+        return 0.0, None
     key = (str(path), stat.st_mtime_ns, stat.st_size)
     if key not in _PEAK_CACHE:
         try:
             records = _records(path)
-            value = max((float(record[2]) for record in records), default=0.0)
+            loads = [float(record[2]) for record in records]
+            value = max(loads, default=0.0), min((q for q in loads if q > 0), default=None)
         except (LoadError, OSError, ValueError):
-            value = 0.0
+            value = 0.0, None
         _PEAK_CACHE.clear()
         _PEAK_CACHE[key] = value
     return _PEAK_CACHE[key]
+
+
+def building_load_peak(path):
+    return _building_load_extrema(path)[0]
+
+
+def building_load_valley(path):
+    """最小非零建筑冷负荷；无正负荷或未导入时返回None。"""
+    return _building_load_extrema(path)[1]
 
 
 def profile(path, limit=PROFILE_POINTS):

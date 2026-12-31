@@ -93,38 +93,118 @@ def test_management_dialog_new_project_button(app, tmp_path):
         dialog.close()
 
 
-@pytest.mark.parametrize("name,accepted,folder_selected,existing,expected", [
-    ("取消", False, True, None, False),
-    ("", True, True, None, False),
-    ("../越界", True, True, None, False),
-    ("CON", True, True, None, False),
-    ("工程.", True, True, None, False),
-    ("保留", True, False, None, False),
-    ("已有", True, True, "directory", False),
-    ("已有", True, True, "file", False),
-    ("新工程", True, True, None, True),
+def test_save_as_dialog_has_directory_and_default_project_name(app, tmp_path):
+    from app.ui.project_dialog import SaveAsDialog
+
+    dialog = SaveAsDialog(None, tmp_path, "当前工程")
+    try:
+        dialog.show()
+        app.processEvents()
+        assert dialog.name_edit.isVisible()
+        assert dialog.name_edit.text() == "当前工程"
+        assert dialog.name_edit.objectName() == "fileNameEdit"
+        assert dialog.labelText(QFileDialog.FileName) == "工程名称"
+        assert dialog.acceptMode() == QFileDialog.AcceptSave
+        assert Path(dialog.directory().absolutePath()) == tmp_path
+        (tmp_path / "当前工程").mkdir()
+        dialog.accept()
+        assert dialog.result() == QDialog.DialogCode.Accepted
+        assert dialog.location == (tmp_path.as_posix(), "当前工程")
+    finally:
+        dialog.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 原生对话框")
+def test_save_as_uses_windows_native_picker_with_project_name(app, tmp_path, monkeypatch):
+    from app.ui import native_save_dialog, project_dialog
+
+    calls = []
+    monkeypatch.setattr(project_dialog.QGuiApplication, "platformName", lambda: "windows")
+    def select(parent, start, default_name):
+        calls.append((start, default_name))
+        return str(start), default_name
+    monkeypatch.setattr(native_save_dialog, "choose_project_location", select)
+    assert project_dialog._choose_save_as_location(None, tmp_path, "原工程") == (str(tmp_path), "原工程")
+    assert calls == [(tmp_path, "原工程")]
+    monkeypatch.setattr(native_save_dialog, "choose_project_location", lambda *a: None)
+    assert project_dialog._choose_save_as_location(None, tmp_path, "原工程") is None
+
+
+def test_save_as_browses_directory_and_keeps_default_name(app, tmp_path):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QListView
+    from app.ui.project_dialog import SaveAsDialog
+
+    folder = tmp_path / "其他目录"
+    folder.mkdir()
+    dialog = SaveAsDialog(None, tmp_path, "当前工程")
+    try:
+        dialog.show()
+        view = dialog.findChild(QListView, "listView")
+        index = None
+        for _ in range(20):
+            QTest.qWait(100)
+            index = next((view.model().index(i, 0, view.rootIndex())
+                          for i in range(view.model().rowCount(view.rootIndex()))
+                          if view.model().index(i, 0, view.rootIndex()).data() == folder.name), None)
+            if index is not None:
+                break
+        assert index is not None
+        pos = view.visualRect(index).center()
+        QTest.mouseClick(view.viewport(), Qt.LeftButton, pos=pos)
+        QTest.mouseDClick(view.viewport(), Qt.LeftButton, pos=pos)
+        QTest.qWait(100)
+        assert Path(dialog.directory().absolutePath()) == folder
+        assert dialog.isVisible() and dialog.location is None
+        assert dialog.name_edit.text() == "当前工程"
+        dialog.name_edit.setText("新工程")
+        dialog.accept()
+        assert dialog.location == (folder.as_posix(), "新工程")
+    finally:
+        dialog.close()
+
+
+@pytest.mark.parametrize("name,accepted,existing,accept_overwrite,expected", [
+    ("取消", False, None, False, None),
+    ("", True, None, False, None),
+    ("../越界", True, None, False, None),
+    ("CON", True, None, False, None),
+    ("工程.", True, None, False, None),
+    ("已有", True, "directory", True, None),
+    ("已有", True, "file", True, None),
+    ("损坏工程", True, "invalid_project", True, None),
+    ("已有工程", True, "project", False, None),
+    ("已有工程", True, "project", True, True),
+    ("新工程", True, None, False, False),
 ])
 def test_save_as_target_dialog(app, tmp_path, monkeypatch, name, accepted,
-                               folder_selected, existing, expected):
+                               existing, accept_overwrite, expected):
     from app.ui.project_dialog import select_save_as_target
 
     if existing == "directory":
         (tmp_path / name).mkdir()
     elif existing == "file":
         (tmp_path / name).write_text("original", encoding="utf-8")
-    prompts = []
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (name, accepted))
-    monkeypatch.setattr(QFileDialog, "getExistingDirectory",
-                        lambda *a, **k: prompts.append("parent") or (str(tmp_path) if folder_selected else ""))
+    elif existing == "project":
+        project_store.create(tmp_path / name, name)
+    elif existing == "invalid_project":
+        (tmp_path / name).mkdir()
+        (tmp_path / name / (name + "project.json")).write_text("not-json", encoding="utf-8")
+    questions = []
+    monkeypatch.setattr("app.ui.project_dialog._choose_save_as_location",
+                        lambda *a, **k: (str(tmp_path), name) if accepted else None)
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.Ok)
+    def question(*args):
+        questions.append(args)
+        assert args[-1] == QMessageBox.No
+        return QMessageBox.Yes if accept_overwrite else QMessageBox.No
+    monkeypatch.setattr(QMessageBox, "question", question)
     before = set(tmp_path.iterdir())
-    result = select_save_as_target(None, tmp_path)
-    assert result == (tmp_path / name if expected else None)
-    assert set(tmp_path.iterdir()) == before  # 询问阶段从不创建或覆盖目标。
-    if not accepted or name in ("", "../越界", "CON", "工程."):
-        assert not prompts
-    else:
-        assert prompts == ["parent"]
+    result = select_save_as_target(None, tmp_path, "当前工程")
+    assert result == (None if expected is None else (tmp_path / name, expected))
+    assert set(tmp_path.iterdir()) == before
+    assert len(questions) == (1 if existing == "project" else 0)
     if existing == "file":
         assert (tmp_path / name).read_text(encoding="utf-8") == "original"
 

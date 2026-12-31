@@ -3,15 +3,18 @@
 import json
 import re
 import shutil
+import sys
 from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog,
-                               QHBoxLayout, QHeaderView, QInputDialog, QLabel, QMessageBox, QPushButton,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from app.ui.localization import chinese_message
+from app.services import project_store
 from app.services.project_store import PROJECT_SUFFIX, find_project_file, is_project
 
 RECENT_LIMIT = 10
@@ -75,28 +78,97 @@ def _within(directory, roots):
     return False
 
 
-def select_save_as_target(parent, start):
-    """先确定工程名，再选择父目录；不占用或覆盖已有目录。"""
-    name, ok = QInputDialog.getText(parent, "另存为", "工程名称")
-    if not ok:
+class SaveAsDialog(QFileDialog):
+    """标准保存文件窗口布局；文件名字段改为工程名称。"""
+
+    def __init__(self, parent, start, default_name):
+        super().__init__(parent)
+        # 使用标准 Qt 文件窗口，保留文件名标签的中文自定义。
+        self.setOption(QFileDialog.DontUseNativeDialog)
+        self.setAcceptMode(QFileDialog.AcceptSave)
+        self.setFileMode(QFileDialog.AnyFile)
+        self.setOption(QFileDialog.DontConfirmOverwrite)
+        self.setWindowTitle("另存为工程")
+        self.setDirectory(str(start))
+        self.setNameFilter("工程 (*)")
+        self.setLabelText(QFileDialog.FileName, "工程名称")
+        self.setLabelText(QFileDialog.Accept, "保存")
+        self.selectFile(str(default_name or ""))
+        self.name_edit = self.findChild(QLineEdit, "fileNameEdit")
+        self.name_edit.selectAll()
+        self.name_edit.setFocus()
+        self.location = None
+
+    def accept(self):
+        # Qt 的默认保存动作碰到同名文件夹会进入目录。此处保存的是工程目录，
+        # 所以只返回用户填写的名称，后续由统一的工程覆盖确认处理。
+        name = self.name_edit.text().strip()
+        if not _valid_project_name(name):
+            QMessageBox.warning(self, "另存为", "请输入有效的工程名称。")
+            return
+        self.location = self.directory().absolutePath(), name
+        QDialog.accept(self)
+
+
+def _valid_project_name(name):
+    return bool(name and not name.endswith(".")
+                and not re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+                and not re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])", name.split(".")[0]))
+
+
+def _choose_save_as_location(parent, start, default_name):
+    if sys.platform == "win32" and QGuiApplication.platformName() == "windows":
+        from app.ui.native_save_dialog import choose_project_location
+        try:
+            return choose_project_location(parent, start, default_name)
+        except OSError:
+            # 非标准 Windows 环境的可用后备方式，不改变保存/覆盖规则。
+            pass
+    dialog = SaveAsDialog(parent, start, default_name)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
         return None
+    return dialog.location
+
+
+def select_save_as_target(parent, start, default_name, source=None):
+    """选择父目录与名称。覆盖仅限真正的同名工程，默认不覆盖。"""
+    selection = _choose_save_as_location(parent, start, default_name)
+    if selection is None:
+        return None
+    directory, name = selection
     name = name.strip()
-    if (not name or name.endswith(".") or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
-            or re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])", name.split(".")[0])):
-        QMessageBox.warning(parent, "另存为", "请输入有效的工程名称，不能包含路径分隔符、非法字符或系统保留名称。")
-        return None
-    directory = QFileDialog.getExistingDirectory(parent, "选择工程存放地址", str(start))
-    if not directory:
+    if not _valid_project_name(name):
+        QMessageBox.warning(parent, "另存为", "请输入有效的工程名称。")
         return None
     try:
         target = Path(directory).resolve() / name
-        if target.exists() or target.is_symlink():
-            QMessageBox.warning(parent, "另存为", f"同名文件或文件夹已存在：{target}。请选择其他位置或名称。")
+        source = Path(source).resolve() if source is not None else None
+        if target.is_symlink() or target.resolve() != target:
+            QMessageBox.warning(parent, "另存为", "目标不能是链接目录。")
             return None
-    except OSError as exc:
+        if target.exists():
+            if not target.is_dir() or not project_store.is_project(target):
+                QMessageBox.warning(parent, "另存为", f"同名文件或文件夹已存在，但不是工程：{target}。请选择其他名称。")
+                return None
+            # 不允许用名字类似的非工程目录冒充可覆盖工程。
+            try:
+                project_store.open_project(target)
+            except (OSError, ValueError) as exc:
+                QMessageBox.warning(parent, "另存为", f"同名工程无法读取，未覆盖：{chinese_message(exc)}")
+                return None
+            if source is not None and target != source and (source.is_relative_to(target) or target.is_relative_to(source)):
+                QMessageBox.warning(parent, "另存为", "不能覆盖包含当前工程或位于当前工程内部的工程目录。")
+                return None
+            prompt = (f"将保存到当前工程：\n{target}\n是否确认？" if target == source else
+                      f"同名工程已存在：\n{target}\n覆盖将替换该工程及其原有运行结果，是否继续？")
+            if QMessageBox.question(parent, "确认覆盖工程", prompt,
+                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return None
+            return target, True
+    except (OSError, RuntimeError) as exc:
         QMessageBox.warning(parent, "另存为失败", chinese_message(exc))
         return None
-    return target
+    return target, False
 
 
 class ProjectListDialog(QDialog):

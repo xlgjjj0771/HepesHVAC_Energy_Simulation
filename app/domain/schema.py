@@ -56,13 +56,14 @@ class ProjectError(ValueError):
     """工程配置不满足引擎输入要求。"""
 
 
-def blank_project(name, design_peak_load_kw=1000.0):
+def blank_project(name, design_peak_load_kw=0.0):
     project = {
         "schema_version": SCHEMA_VERSION,
         "project": {"name": name, "created": "", "engine": "V11.11"},
         "system": {
             "design_peak_load_kw": float(design_peak_load_kw),
             "design_peak_source": "auto",
+            "design_valley_load_kw": None,
             "chiller_chw_pump_link": "一对一配套",
             "chiller_cw_pump_link": "一对一配套",
             "chiller_tower_link": "公共母管自由组合",
@@ -255,6 +256,7 @@ def normalize(project):
     system["min_off_hours"] = 0.0
     # 峰值负荷来源：auto（随负荷表峰值自动更新）或 manual（手工填写）。
     system.setdefault("design_peak_source", "auto")
+    system.setdefault("design_valley_load_kw", None)
     # 旧工程迁移：冷却塔性能系数缺省时沿用引擎内置值。
     for key, _label, default, _low, _high in TOWER_COEFFICIENTS:
         system.setdefault(key, default)
@@ -350,6 +352,8 @@ def validate(project, root=None, strict=True):
         _number(system, key, "系统参数")
     if float(system["design_peak_load_kw"]) < 0:
         raise ProjectError("系统设计峰值冷负荷不能为负")
+    if system.get("design_valley_load_kw") is not None and _number(system, "design_valley_load_kw", "系统参数") < 0:
+        raise ProjectError("全年谷值负荷不能为负")
     coefficient = _number(system, "wet_bulb_chw_coefficient", "系统参数")
     reference = _number(system, "wet_bulb_chw_reference_c", "系统参数")
     if not 0 <= coefficient <= 0.5:

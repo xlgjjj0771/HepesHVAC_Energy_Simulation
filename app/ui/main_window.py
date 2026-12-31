@@ -565,6 +565,10 @@ class MainWindow(QMainWindow):
             widget = self.system_widgets.get(key)
             if isinstance(widget, ReadOnlyValue):
                 widget.setValue(float(value or 0))
+        from app.ui.system_dialog import valley_placeholder
+        valley = self.system_widgets.get("design_valley_load_kw")
+        if valley is not None:
+            valley.setPlaceholderText(valley_placeholder(values.get("design_valley_load_kw")))
         # 峰值负荷：自动来源时随负荷表峰值刷新；手工填写后以工程值为准。
         peak = float(values.get("design_peak_load_kw") or 0)
         widget = self.system_widgets.get("design_peak_load_kw")
@@ -689,7 +693,7 @@ class MainWindow(QMainWindow):
                 result_state = (stat.st_mtime_ns, stat.st_size)
             except OSError:
                 pass
-        return id(self.project), self._project_revision, result_state
+        return id(self.project), self._project_revision, self.root, result_state
 
     def _sync_confirm_states(self):
         """确认键：参数有变动才可按下；已确认后置灰禁用，直到参数再次变化。"""
@@ -800,12 +804,15 @@ class MainWindow(QMainWindow):
         for spin in (*self.resistance_inputs.values(), self.setpoint_value):
             spin.interpretText()
         system = self.project["system"]
+        before = dict(system)
         for key, spin in self.resistance_inputs.items():
             system[key] = spin.value()
         system["pressure_setpoint_kind"] = self.setpoint_kind.currentText()
         system["pressure_setpoint_m"] = self.setpoint_value.value()
         schema.sync_hydraulic(system)
         self._hydraulic_pending = False
+        if system != before:
+            self.mark_dirty(refresh_view=False)
 
     # ---------- 工程操作 ----------
     def _confirm_discard(self):
@@ -910,9 +917,12 @@ class MainWindow(QMainWindow):
         if not self.project:
             return False
         start = self.root.parent if self.root is not None else self.user_root
-        target = select_save_as_target(self, start)
-        if target is None:
+        selection = select_save_as_target(self, start, self.project["project"]["name"], self.root)
+        if selection is None:
             return False
+        target, overwrite = selection
+        if self.root is not None and target == self.root.resolve():
+            return self.save()
         self._commit_hydraulic()
         project = copy.deepcopy(self.project)
         if target.name:
@@ -929,18 +939,28 @@ class MainWindow(QMainWindow):
                                  project=project, source=str(source) if source else None,
                                  target=str(staged)) is None:
                     return False
-                if target.exists() or target.is_symlink():
-                    raise FileExistsError(f"同名文件或文件夹已存在：{target}")
-                staged.rename(target)
+                project_store.publish_saved_project(staged, target, overwrite)
         except (OSError, TaskFailed) as exc:
             QMessageBox.warning(self, "另存失败", chinese_message(exc))
             return False
+        # 新副本成功落盘后，原工程回到最近一次保存时的结果；取消/失败不碰原工程。
+        if source is not None:
+            try:
+                result_service.restore_saved_results(source)
+            except OSError as exc:
+                QMessageBox.warning(self, "原工程结果恢复失败",
+                                    f"新工程已保存，原工程结果将在下次打开时尝试恢复：{chinese_message(exc)}")
         self.project["project"]["name"] = project["project"]["name"]
         self.root = target
         self.dirty = False
         result_service.clear_results_pending(self.root)
         result_service.drop_saved_results(self.root)
         self.refresh()
+        # 另存为只变更目录，不一定改变工程对象或结果时间戳；必须立即重绑页面。
+        self.control_page.on_project_changed(self.project)
+        self.solution_page.on_project_changed(self.project)
+        state = self._page_refresh_state()
+        self._control_page_state = self._solution_page_state = state
         remember_recent(self.recent_file, target)
         self.status_label.setText(f"已另存为：{target}")
         return True
@@ -1612,9 +1632,10 @@ class MainWindow(QMainWindow):
     def _begin_run(self, modes, optimizer):
         self._run_modes = tuple(modes)
         self._run_optimizer = optimizer
-        # 未保存工程计算前备份已保存结果，退出不保存时用于恢复。
-        if self.dirty:
-            result_service.backup_results(self.root)
+        # 先完成备份及事务标记，才能启动未保存工程的计算。
+        if self.dirty and not result_service.prepare_unsaved_results(self.root):
+            QMessageBox.warning(self, "运行计算", "无法保护此前已保存的计算结果，本次未开始计算。")
+            return
         self._run_started = datetime.now()
         self._run_clock = time.monotonic()
         self._decision_accepted = None
@@ -1725,6 +1746,7 @@ class MainWindow(QMainWindow):
         if self.dirty:
             result_service.mark_results_pending(self.root)
         else:
+            result_service.clear_results_pending(self.root)
             result_service.drop_saved_results(self.root)
 
         box = QMessageBox(self)

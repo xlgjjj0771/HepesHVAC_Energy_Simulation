@@ -2,6 +2,7 @@
 
 import re
 import shutil
+import uuid
 from datetime import date
 from pathlib import Path
 
@@ -62,7 +63,7 @@ def save(project, directory):
     return target
 
 
-def save_as(project, source, target):
+def save_as(project, source, target, *, saved_only=False):
     source, target = Path(source), Path(target)
     resolved_target = target.resolve()
     if source.resolve() == resolved_target:
@@ -70,16 +71,56 @@ def save_as(project, source, target):
     if target.exists() and any(target.iterdir()):
         raise FileExistsError(f"目标目录非空：{target}")
 
+    from app.services import result_service
+
+    source = source.resolve()
+
     def ignore(directory, names):
-        # 允许选用源工程下的空目录，但不得把目标本身再次复制进去；
-        # 输出与未保存结果的备份目录不随“另存为”复制。
-        return {"output", ".output_saved",
-                *(name for name in names
-                  if (Path(directory) / name).resolve() == resolved_target)}
+        directory = Path(directory).resolve()
+        ignored = {name for name in names if (directory / name).resolve() == resolved_target}
+        if directory == source:
+            # 输出单独复制；不把旧备份、未完成运行或暂存事务带入另存工程。
+            ignored.update({"output", ".output_saved"})
+            ignored.update(name for name in names if name.startswith((".lion-run-", ".lion-save-")))
+        return ignored
 
     target.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, target, dirs_exist_ok=True, ignore=ignore)
+    # 当前工程另存：复制当前最新输出；工程管理列表复制：只用所选工程的已保存版本。
+    output = (result_service.saved_output_dir(source) if saved_only else result_service.output_dir(source))
+    if output.is_dir():
+        shutil.copytree(output, target / "output",
+                        ignore=shutil.ignore_patterns(result_service.PENDING_MARKER))
     return save(project, target)
+
+
+def publish_saved_project(staged, target, overwrite=False):
+    """发布已完成的副本。确认覆盖后才临时移开原工程；失败时恢复。"""
+    staged, target = Path(staged), Path(target)
+    if target.is_symlink() or target.resolve() != target:
+        raise FileExistsError(f"目标不能是链接目录：{target}")
+    if not target.exists():
+        staged.rename(target)
+        return
+    if not overwrite or not target.is_dir() or not is_project(target):
+        raise FileExistsError(f"同名文件或文件夹已存在：{target}")
+    # 再确认目标仍是可读取的工程，避免覆盖期间被换成其他文件。
+    try:
+        open_project(target)
+    except (OSError, ValueError) as exc:
+        raise OSError(f"同名工程无法读取，未覆盖：{target}") from exc
+    # 备份在目标同级、独立于自动清理的暂存目录；恢复失败时保留备份。
+    backup = target.parent / (".lion-overwrite-" + uuid.uuid4().hex)
+    target.rename(backup)
+    try:
+        staged.rename(target)
+    except OSError as exc:
+        try:
+            backup.rename(target)
+        except OSError as rollback:
+            raise OSError(f"覆盖未完成，原工程保存在：{backup}；恢复失败：{rollback}") from exc
+        raise
+    shutil.rmtree(backup, ignore_errors=True)
 
 
 def is_project(directory):

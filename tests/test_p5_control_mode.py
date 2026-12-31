@@ -573,3 +573,30 @@ def test_run_status_widgets_embedded_in_mode_select_box(window, dialog):
         assert widget not in window.statusBar().findChildren(type(widget))
     assert window.run_progress.width() == 360
     assert window.run_progress.height() == 16
+
+
+def test_same_control_values_do_not_mark_project_dirty(dialog):
+    # The first confirmed parameters are saved to disk; pressing Calculate
+    # with the identical settings must not make the project unsaved again.
+    window = dialog.window
+    modes = [mode for mode, card in dialog.cards.items() if card.has_params]
+    for mode in modes:
+        assert dialog.save_mode(mode)
+    assert window.save()
+    for mode in modes:
+        assert dialog.save_mode(mode)
+        assert not window.dirty, mode
+
+
+def test_changed_optimizer_marks_dirty_but_reload_does_not(dialog):
+    window = dialog.window
+    assert window.save()
+    dialog._load_optimizer_from_project()
+    assert not window.dirty
+    combo = dialog.optimizer_combo
+    different = next(i for i in range(combo.count()) if i != combo.currentIndex())
+    combo.setCurrentIndex(different)
+    assert window.dirty
+    assert window.save()
+    dialog._load_optimizer_from_project()
+    assert not window.dirty

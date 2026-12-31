@@ -82,6 +82,19 @@ def export(project, root):
     """写出审核表与输入路径，返回审核表路径。"""
     root = Path(root)
     normalize(project)
+    # A blank new-project peak is just an automatic sentinel. API/direct
+    # audit exports must resolve it from the load table as the UI does, rather
+    # than passing a zero design peak to the engine or inventing 1000 kW.
+    system = project["system"]
+    load_name = (project.get("load") or {}).get("file")
+    if system.get("design_peak_load_kw") == 0 and load_name:
+        from app.services.load_service import building_load_peak
+        if Path(load_name).name == load_name:
+            peak = building_load_peak(root / LOAD_DIR / load_name)
+            if peak > 0:
+                system["design_peak_load_kw"] = peak
+                system["design_peak_source"] = "auto"
+                normalize(project)
     validate(project, root)
     equipment_dir = root / EQUIPMENT_DIR
     load_dir = root / LOAD_DIR
@@ -170,6 +183,8 @@ def _write_system(sheet, project):
          "M3/M4：负荷-温度值+k×(时段湿球温度-参考湿球温度)"),
         (44, "冷冻水控制", "参考湿球温度", system["wet_bulb_chw_reference_c"], "℃",
          "湿球修正为零的基准温度"),
+        (50, "基础", "全年谷值负荷", system.get("design_valley_load_kw"), "kW",
+         "仅用于负荷-温度模型；留空自动取负荷表最小非零值，填写时取两者较低值，有效谷值最低为有效峰值10%"),
     ]
     sheet["A1"] = "HepesHVAC Plant｜配置审核版（由工程配置派生）"
     sheet["A2"] = "黄色为派生填写值；本表由软件生成，直接修改将在下次生成时被覆盖。"

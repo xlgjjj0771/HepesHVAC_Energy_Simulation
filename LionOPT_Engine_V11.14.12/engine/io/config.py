@@ -49,6 +49,16 @@ def system_values(sheet):
     """Resolve system parameters by label, retaining the legacy internal indices."""
     system = {sheet[f"B{r}"].value: sheet[f"C{r}"].value for r in range(5, 43)
               if sheet[f"B{r}"].value and sheet[f"A{r}"].value != "内置规则"}
+    # 新增可选字段位于原系统参数行之后；按表头读取，不改变旧索引。
+    for row in sheet.iter_rows(min_row=5, max_col=3, values_only=True):
+        if row[1] == "全年谷值负荷" and row[0] == "基础":
+            value = row[2]
+            if value not in (None, ""):
+                from math import isfinite
+                if isinstance(value, bool) or not isinstance(value, (float, int)) or not isfinite(value) or value < 0:
+                    raise ValueError("全年谷值负荷须为非负有限数")
+                system["全年谷值负荷"] = float(value)
+            break
     # 兼容采用 V0.22.112 名称导出的审核表。
     for legacy, current in (("蒸发器出水温度", "冷冻水供水温度"),
                             ("冷凝器进水温度", "冷却水进主机温度")):

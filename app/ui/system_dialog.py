@@ -1,8 +1,10 @@
 """系统与运行参数对话框。"""
 
 from pathlib import Path
+from math import isfinite
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
                                QSizePolicy, QVBoxLayout, QWidget)
@@ -30,7 +32,8 @@ RANGES = {
 FIELDS = (
     ("设计", (
         ("name", "项目名称", "", "text"),
-        ("design_peak_load_kw", "峰值负荷", "kW", "number"),
+        ("design_peak_load_kw", "全年峰值负荷", "kW", "number"),
+        ("design_valley_load_kw", "全年谷值负荷", "kW", "optional_number"),
         ("_capacity", "运行设备的总制冷量", "kW", "auto"),
     )),
     ("冷冻水系统", (
@@ -79,6 +82,44 @@ def _building_load_peak(project, root):
     return load_service.building_load_peak(path)
 
 
+def valley_placeholder(valley):
+    return "自动" if valley is None else f"自动：{valley:.2f}"
+
+
+def _valley_input(widget):
+    text = widget.text().strip()
+    if not text:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        raise ValueError("全年谷值负荷须为非负数；留空为自动") from None
+    if not isfinite(value) or not 0 <= value <= 1e9:
+        raise ValueError("全年谷值负荷须为0～1000000000 kW；留空为自动")
+    return value
+
+
+def _valley_text(project):
+    value = project.get("system", {}).get("design_valley_load_kw")
+    return "" if value is None else str(value)
+
+
+class PeakNumberBox(NumberBox):
+    """Zero is the persisted automatic/unset sentinel; show a blank field."""
+    def __init__(self):
+        super().__init__()
+        self.setSpecialValueText(" ")
+        self.setToolTip("留空自动获取建筑负荷表峰值；允许手动输入。有效峰值取两者较大值。")
+
+    def validate(self, text, pos):
+        if not text.strip():
+            return QValidator.State.Acceptable, text, pos
+        return super().validate(text, pos)
+
+    def valueFromText(self, text):
+        return 0. if not text.strip() else super().valueFromText(text)
+
+
 def design_peak_is_manual(project):
     """峰值负荷是否为手工填写；否则随负荷表峰值自动更新。"""
     return ((project.get("system") or {}).get("design_peak_source") or "auto") == "manual"
@@ -87,10 +128,15 @@ def design_peak_is_manual(project):
 def sync_design_peak_source(project, root):
     """按当前填写值判定峰值负荷来源：等于负荷表峰值记为自动，否则记为手工。"""
     peak = _building_load_peak(project, root)
-    if peak <= 0:
-        return
-    value = float((project.get("system") or {}).get("design_peak_load_kw") or 0)
-    project["system"]["design_peak_source"] = "auto" if abs(value - peak) <= 5e-3 else "manual"
+    system = project["system"]
+    value = float(system.get("design_peak_load_kw") or 0)
+    if value == 0:
+        system["design_peak_source"] = "auto"
+        system["design_peak_load_kw"] = peak
+    elif peak > 0:
+        system["design_peak_source"] = "auto" if abs(value - peak) <= 5e-3 else "manual"
+    else:
+        system["design_peak_source"] = "manual"
 
 
 def auto_system_values(project, root=None):
@@ -101,7 +147,14 @@ def auto_system_values(project, root=None):
     """
     derived = schema.derived_system_values(project)
     system = project.get("system") or {}
-    return {"design_peak_load_kw": _building_load_peak(project, root),
+    load_peak = _building_load_peak(project, root)
+    name = (project.get("load") or {}).get("file")
+    load_valley = load_service.building_load_valley(Path(root) / "input" / "Cooling Load" / name) if root and name else None
+    design_peak = load_peak if load_peak > 0 and not design_peak_is_manual(project) else system.get("design_peak_load_kw")
+    effective_peak = max(float(design_peak or 0), load_peak)
+    auto_valley = min(effective_peak, max(.1 * effective_peak, load_valley or 0.)) if effective_peak > 0 else None
+    return {"design_peak_load_kw": load_peak,
+            "design_valley_load_kw": auto_valley,
             "_capacity": derived["capacity_kw"],
             "chw_design_flow_m3h": derived["chw_flow_m3h"],
             "chw_design_head_m": float(system.get("chw_design_head_m") or 0),
@@ -141,7 +194,13 @@ def build_system_form(project, root=None, parent=None, middle=None, group_confir
             # 两栏并排时宽度有限：标签与输入框放不下就换行显示，避免被裁切。
             form.setRowWrapPolicy(QFormLayout.WrapLongRows)
         for key, label, unit, kind in fields:
-            if kind == "text":
+            if kind == "optional_number":
+                widget = QLineEdit(_valley_text(project))
+                widget.setPlaceholderText(valley_placeholder(auto_values.get(key)))
+                widget.setToolTip("留空按建筑负荷表最小非零负荷自动取值；填写时取两者较低值，有效谷值不低于有效峰值的10%。不改变实际冷负荷。")
+                highlight_input(widget)
+                form.addRow(label, _row(widget, unit))
+            elif kind == "text":
                 widget = QLineEdit(project["project"]["name"])
                 form.addRow(label, _row(widget))
             else:
@@ -151,7 +210,7 @@ def build_system_form(project, root=None, parent=None, middle=None, group_confir
                     if value is None:
                         value = float(project["system"].get(key) or 0)
                 else:
-                    widget = NumberBox()
+                    widget = PeakNumberBox() if key == "design_peak_load_kw" else NumberBox()
                     if key in {"design_peak_load_kw", "cw_design_head_m"}:
                         highlight_input(widget)
                     value = float(project["system"].get(key, RANGES[key][0]))
@@ -207,12 +266,17 @@ def build_system_form(project, root=None, parent=None, middle=None, group_confir
             if not name:
                 QMessageBox.warning(parent, "参数不完整", "项目名称不能为空")
                 return
+            try:
+                valley = _valley_input(widgets["design_valley_load_kw"])
+            except ValueError as exc:
+                QMessageBox.warning(parent, "参数无效", str(exc))
+                return
             project["project"]["name"] = name
         system = project["system"]
         for key in group_keys[title]:
             if key == "name" or key.startswith("_"):
                 continue
-            system[key] = widgets[key].value()
+            system[key] = valley if key == "design_valley_load_kw" else widgets[key].value()
         if title == "设计":
             sync_design_peak_source(project, root)
         if group_confirm(title, True) is False:
@@ -228,6 +292,8 @@ def build_system_form(project, root=None, parent=None, middle=None, group_confir
             widget.blockSignals(True)
             if key == "name":
                 widget.setText(project["project"]["name"])
+            elif key == "design_valley_load_kw":
+                widget.setText(_valley_text(project))
             else:
                 widget.setValue(float(system.get(key) or 0))
             widget.blockSignals(False)
@@ -251,11 +317,15 @@ def build_system_form(project, root=None, parent=None, middle=None, group_confir
         for widget in widgets.values():
             if isinstance(widget, NumberBox):
                 widget.interpretText()
+        try:
+            valley = _valley_input(widgets["design_valley_load_kw"])
+        except ValueError as exc:
+            return str(exc)
         system = project["system"]
         for key, widget in widgets.items():
             if key == "name" or key.startswith("_"):
                 continue
-            system[key] = widget.value()
+            system[key] = valley if key == "design_valley_load_kw" else widget.value()
         for low, high, label in BOUND_PAIRS:
             if system[low] > system[high]:
                 return f"{label}下限不得大于上限"

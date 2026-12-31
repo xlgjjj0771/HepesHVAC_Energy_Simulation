@@ -54,6 +54,11 @@ class M3ScreeningTests(unittest.TestCase):
         plant = load_plant(paths)
         segments, _ = read_intervals(paths.cooling_load_workbook, minimum_hours=.25)
         load = next(row for segment in segments for row in segment if row["row"] == 13)
+        # The annual temperature anchors must be resolved from the full load
+        # table, as in run_modes, even when the regression evaluates one hour.
+        from engine.runner import effective_peak_load, effective_valley_load
+        effective_peak_load(plant, segments)
+        effective_valley_load(plant, segments)
         result = schedule_strategy([[load]], plant, "M3")
         row = result["segments"][0]["rows"][0]
         self.assertEqual(row["chillers"], ["CH-01", "CH-02"])

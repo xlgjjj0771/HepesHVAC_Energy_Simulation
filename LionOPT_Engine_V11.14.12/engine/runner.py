@@ -27,7 +27,7 @@ from engine.models.pump_lookup import pump_flow_ranges
 
 # 模式结果缓存：输入未变的模式直接复用 output/<mode>/dispatch_result.json。
 # 引擎计算结果逻辑变化时应递增 RESULT_CACHE_SCHEMA，使旧缓存整体失效。
-RESULT_CACHE_SCHEMA = 12
+RESULT_CACHE_SCHEMA = 14
 RESULT_CACHE_FILE = "result_cache.json"
 CACHE_SHEETS = ("系统与运行参数", "设备配置")
 
@@ -57,6 +57,10 @@ def _config_digest(workbook):
         digest = hashlib.sha256()
         for name in CACHE_SHEETS:
             for row in book[name].iter_rows(values_only=True):
+                # 工程名称只用于界面及报告标识，不是计算条件。
+                # 仅屏蔽系统基础参数中该字段的值；同行其他列及其他表完全保留。
+                if name == "系统与运行参数" and len(row) >= 3 and row[:2] == ("基础", "项目名称"):
+                    row = (*row[:2], "<project-name>", *row[3:])
                 digest.update(repr(row).encode("utf-8"))
         return digest.hexdigest()
     finally:
@@ -146,7 +150,11 @@ def _write_cache(folder, mode, fingerprint, elapsed_s, schedule_path):
 def preflight(paths):
     references = equipment_references(paths)
     plant = load_plant(paths)
+    segments, _ = read_intervals(paths.cooling_load_workbook, minimum_hours=.25)
+    design_valley, valley_used = effective_valley_load(plant, segments)
     return {
+        "design_valley_load_kw": design_valley,
+        "effective_valley_load_kw": valley_used,
         "project_root": ".",
         "input_directories": {
             "equipment": str(paths.equipment_dir.relative_to(paths.root)),
@@ -232,6 +240,18 @@ def effective_peak_load(plant, segments):
     return design_peak, float(by_row.get(6) or design_peak)
 
 
+def effective_valley_load(plant, segments):
+    """温度曲线低端：取建筑谷值较低者，但不低于有效峰值的10%。"""
+    design = plant.get("system", {}).get("全年谷值负荷")
+    positive = [row["load_kw"] for segment in segments for row in segment if row.get("load_kw", 0.) > 0]
+    observed = min(positive, default=None)
+    peak = max(float(plant.get("by_row", {}).get(6) or 0.), max(positive, default=0.))
+    candidates = [float(q) for q in (design, observed) if q is not None]
+    used = min(peak, max(.1 * peak, min(candidates, default=0.)))
+    plant["effective_valley_load_kw"] = used
+    return design, used
+
+
 def optimize(paths, optimizer_method="milp_pso", model_decision=None):
     plant = load_plant(paths)
     quality, decision = resolve_model_decision(plant, paths.root, model_decision)
@@ -242,9 +262,12 @@ def optimize(paths, optimizer_method="milp_pso", model_decision=None):
     if not segments:
         raise ValueError("There are no timed load intervals")
     design_peak, peak_used = effective_peak_load(plant, segments)
+    design_valley, valley_used = effective_valley_load(plant, segments)
     result = schedule_all(segments, plant)
     result["design_peak_load_kw"] = design_peak
     result["effective_peak_load_kw"] = peak_used
+    result["design_valley_load_kw"] = design_valley
+    result["effective_valley_load_kw"] = valley_used
     result["duration_assumptions"] = duration_assumptions
     result["excluded_source_rows"] = []
     result["input_intervals"] = sum(map(len, segments))
@@ -360,6 +383,7 @@ def run_modes(paths, modes, optimizer_method="milp_pso", model_decision=None, re
     if not segments:
         raise ValueError("There are no timed load intervals")
     design_peak, peak_used = effective_peak_load(plant, segments)
+    design_valley, valley_used = effective_valley_load(plant, segments)
     results = {}
     reused = []
     base_fingerprint = _base_fingerprint(paths, plant, decision)
@@ -395,6 +419,8 @@ def run_modes(paths, modes, optimizer_method="milp_pso", model_decision=None, re
                       initial_state_assumption="模拟初态：所有设备初始停机；冷水机组停机后可立即启动",
                       design_peak_load_kw=design_peak,
                       effective_peak_load_kw=peak_used,
+                      design_valley_load_kw=design_valley,
+                      effective_valley_load_kw=valley_used,
                       optimizer_method=mode_optimizer)
         if mode == "M0":
             result["configuration_notes"] = [*result["configuration_notes"],
