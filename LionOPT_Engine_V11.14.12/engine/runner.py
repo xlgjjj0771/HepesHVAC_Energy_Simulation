@@ -6,7 +6,7 @@ import hashlib
 import json
 import sys
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -27,7 +27,7 @@ from engine.models.pump_lookup import pump_flow_ranges
 
 # 模式结果缓存：输入未变的模式直接复用 output/<mode>/dispatch_result.json。
 # 引擎计算结果逻辑变化时应递增 RESULT_CACHE_SCHEMA，使旧缓存整体失效。
-RESULT_CACHE_SCHEMA = 14
+RESULT_CACHE_SCHEMA = 15
 RESULT_CACHE_FILE = "result_cache.json"
 CACHE_SHEETS = ("系统与运行参数", "设备配置")
 
@@ -45,6 +45,22 @@ def _file_digest(path):
     except OSError:
         return None
     return digest.hexdigest()
+
+
+def _calendar_key(stamp):
+    return stamp.isoformat()[5:]
+
+
+def _time_signature(value, origin):
+    stamp = datetime.fromisoformat(value)
+    return [_calendar_key(stamp), (stamp - origin).total_seconds()]
+
+
+def _load_digest(segments):
+    """Hash physical load/weather/time coverage rather than file names or civil year."""
+    origin = datetime.fromisoformat(segments[0][0]['time'])
+    return [[{**row, 'time': _time_signature(row['time'], origin)} for row in segment]
+            for segment in segments]
 
 
 def _config_digest(workbook):
@@ -83,7 +99,7 @@ def _path_digest(path):
     return _file_digest(path) if path is not None and Path(path).is_file() else None
 
 
-def _base_fingerprint(paths, plant, model_decision):
+def _base_fingerprint(paths, plant, model_decision, segments=None):
     """所有模式共用的输入指纹：负荷、系统/设备配置、性能表、模型文件与决策。"""
     performance = sorted({item["file"]
                           for item in plant.get("all_equipment", {}).values()
@@ -91,13 +107,14 @@ def _base_fingerprint(paths, plant, model_decision):
     models = sorted({item["model_file"] for item in plant["equipment"].values()
                      if item.get("model_file")})
     configuration = getattr(paths, "configuration_workbook", None)
+    if segments is None:
+        segments, _ = read_intervals(paths.cooling_load_workbook, minimum_hours=.25)
     payload = {
         "schema": RESULT_CACHE_SCHEMA,
         "engine": _engine_digest(),
         "configuration": [configuration.name if configuration else None,
                           _config_digest(configuration) if configuration else None],
-        "cooling_load": [getattr(paths.cooling_load_workbook, "name", None),
-                         _path_digest(paths.cooling_load_workbook)],
+        "cooling_load": _load_digest(segments),
         "performance": [[path.name, _file_digest(path)] for path in performance],
         "chiller_model": _path_digest(getattr(paths, "chiller_model", None)),
         "model_registry": _path_digest(getattr(paths, "model_registry", None)),
@@ -136,6 +153,66 @@ def _cached_result(paths, mode, fingerprint):
         return result if isinstance(result, dict) and result.get("mode") == mode else None
     except (OSError, ValueError):
         return None
+
+
+def _refresh_cached_dates(result, segments, paths):
+    """Relabel cached physical results to the current input's report calendar.
+
+    All event times are shifted relative to their specific interval (including
+    end-of-day/leap-day crossings). Refuse a cache whose row layout disagrees.
+    """
+    old_rows = [row for segment in result['segments'] for row in segment['rows']]
+    new_rows = [row for segment in segments for row in segment]
+    if result.get('status') == 'input_required':
+        new_rows = []
+    if len(old_rows) != len(new_rows):
+        raise ValueError('Cached time axis length differs')
+    by_row = {}
+    changes = result.get('cooling_load_workbook') != paths.cooling_load_workbook.name
+    for old, new in zip(old_rows, new_rows):
+        a, b = datetime.fromisoformat(old['time']), datetime.fromisoformat(new['time'])
+        if old['row'] != new['row'] or _calendar_key(a) != _calendar_key(b) or old['hours'] != new['hours']:
+            raise ValueError('Cached time axis differs')
+        by_row[old['row']] = (a, b, new['hours'])
+        changes |= a != b
+    if not changes:
+        return False
+
+    def relabel(value, context=None):
+        if isinstance(value, list):
+            for item in value:
+                relabel(item, context)
+        elif isinstance(value, dict):
+            context = by_row.get(value.get('row'), context)
+            if context is not None:
+                a, b, hours = context
+                if isinstance(value.get('time'), str):
+                    current = datetime.fromisoformat(value['time'])
+                    value['time'] = (b + (current - a)).isoformat()
+                if 'start_time' in value:
+                    value['start_time'] = b.strftime('%m-%d %H:%M')
+                if 'end_time' in value:
+                    value['end_time'] = (b + timedelta(hours=hours)).strftime('%m-%d %H:%M')
+            for key, child in value.items():
+                if key not in ('time', 'start_time', 'end_time'):
+                    relabel(child, context)
+    relabel(result)
+    result['cooling_load_workbook'] = paths.cooling_load_workbook.name
+    return True
+
+
+def _publish_result(paths, plant, mode, result, fingerprint, elapsed_s):
+    output = paths.root / 'output' / mode
+    output.mkdir(parents=True, exist_ok=True)
+    rows = [row for segment in result['segments'] for row in segment['rows']]
+    with TemporaryDirectory(dir=output) as temporary:
+        staged = Path(temporary)
+        schedule_path = staged / _schedule_name(mode)
+        write_schedule_csv(schedule_path, rows, plant)
+        write_json(staged / 'dispatch_result.json', result)
+        _write_cache(staged, mode, fingerprint, elapsed_s, schedule_path)
+        for name in (schedule_path.name, 'dispatch_result.json', RESULT_CACHE_FILE):
+            (staged / name).replace(output / name)
 
 
 def _write_cache(folder, mode, fingerprint, elapsed_s, schedule_path):
@@ -386,11 +463,20 @@ def run_modes(paths, modes, optimizer_method="milp_pso", model_decision=None, re
     design_valley, valley_used = effective_valley_load(plant, segments)
     results = {}
     reused = []
-    base_fingerprint = _base_fingerprint(paths, plant, decision)
+    base_fingerprint = _base_fingerprint(paths, plant, decision, segments)
     for mode in modes:
         mode_optimizer = ("milp_pso" if optimizer_method == "lionOPT" and mode != "M4" else optimizer_method)
         fingerprint = _mode_fingerprint(base_fingerprint, plant, mode, mode_optimizer)
         cached = _cached_result(paths, mode, fingerprint)
+        if cached is not None:
+            try:
+                relabeled = _refresh_cached_dates(cached, segments, paths)
+            except (KeyError, TypeError, ValueError):
+                cached = None
+            else:
+                if relabeled:
+                    _publish_result(paths, plant, mode, cached, fingerprint,
+                                    cached.get('calculation_time_s') or 0.)
         if cached is not None:
             print(f"[缓存] 复用 {mode} 计算结果（输入指纹一致）", flush=True)
             results[mode] = cached
@@ -425,17 +511,7 @@ def run_modes(paths, modes, optimizer_method="milp_pso", model_decision=None, re
         if mode == "M0":
             result["configuration_notes"] = [*result["configuration_notes"],
                                              "M0强制冷冻水泵、冷却水泵和冷却塔定频50Hz"]
-        output = paths.root / "output" / mode
-        output.mkdir(parents=True, exist_ok=True)
-        rows = [row for segment in result["segments"] for row in segment["rows"]]
-        with TemporaryDirectory(dir=output) as temporary:
-            staged = Path(temporary)
-            schedule_path = staged / _schedule_name(mode)
-            write_schedule_csv(schedule_path, rows, plant)
-            write_json(staged / "dispatch_result.json", result)
-            _write_cache(staged, mode, fingerprint, elapsed_s, schedule_path)
-            for name in (schedule_path.name, "dispatch_result.json", RESULT_CACHE_FILE):
-                (staged / name).replace(output / name)
+        _publish_result(paths, plant, mode, result, fingerprint, elapsed_s)
         results[mode] = result
         if result_log:
             energy_result_log(paths.root, mode, elapsed_s, result)

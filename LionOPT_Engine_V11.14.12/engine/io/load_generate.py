@@ -6,6 +6,8 @@ FCG V1.0 instead reads the separately classified Excel source.
 
 import csv
 from datetime import date, datetime
+import calendar
+import re
 from io import StringIO
 from math import isfinite
 from pathlib import Path
@@ -26,6 +28,59 @@ LOAD_FIELDS = {
     'wet': ('逐时湿球温度', '湿球温度', '进风湿球温度', 'wetbulb', 'wet bulb'),
     'dry': ('逐时干球温度', '干球温度', '进风干球温度', 'drybulb', 'dry bulb'),
 }
+
+
+# Undated legacy tables need a calendar only to display a date and calculate
+# elapsed time. Preserve the existing non-leap display label for compatibility.
+# No particular civil year is a physical simulation input.
+LEGACY_DISPLAY_YEAR = 2026
+LEGACY_LEAP_DISPLAY_YEAR = 2024
+
+
+def legacy_display_year(path, values, header):
+    """Recognize generated filenames; otherwise infer the calendar from Feb 29.
+
+    Explicit time columns are authoritative. An undated file with no meaningful
+    year label uses a stable display calendar, never the computer's current year.
+    """
+    index, fields = header
+    if fields['time'] is not None:
+        return None
+    name = Path(path).stem
+    match = re.search(r'测试负荷_(\d{4})(?:全年|\d{4}-\d{8})(?:_|$)', name)
+    if match is None:
+        # Standalone generator uses two ISO dates before its city/building label.
+        match = re.search(r'(?:^|_)(\d{4})-\d{2}-\d{2}_\1-\d{2}-\d{2}(?:_|$)', name)
+    year = int(match.group(1)) if match else None
+    leap = False
+    for row in values[index + 1:]:
+        try:
+            if float(row[fields['month']]) == 2 and float(row[fields['day']]) == 29:
+                leap = True
+                break
+        except (ValueError, TypeError, IndexError):
+            continue
+    if year is not None and 1 <= year <= 9999 and (not leap or calendar.isleap(year)):
+        return year
+    return LEGACY_LEAP_DISPLAY_YEAR if leap else LEGACY_DISPLAY_YEAR
+
+
+def load_timestamp(row, fields, display_year):
+    """Convert a source time to a report timestamp; retain explicit dates."""
+    if fields['time'] is not None:
+        stamp = row[fields['time']]
+        if isinstance(stamp, date) and not isinstance(stamp, datetime):
+            stamp = datetime.combine(stamp, datetime.min.time())
+        if isinstance(stamp, str):
+            stamp = datetime.fromisoformat(stamp.strip())
+        if not isinstance(stamp, datetime):
+            raise ValueError('无效日期时间')
+        return stamp
+    values = [row[fields[key]] for key in ('month', 'day', 'hour')]
+    values = [float(v) if isinstance(v, str) else v for v in values]
+    if not all(_number(v) and int(v) == v for v in values):
+        raise ValueError('无效月/日/时')
+    return datetime(display_year, *map(int, values))
 
 
 def _load_rows(path):
@@ -57,6 +112,7 @@ def _load_rows(path):
     if header is None:
         raise ValueError('冷负荷表需要时间或月/日/时、冷负荷、湿球温度表头')
     header_index, fields = header
+    display_year = legacy_display_year(path, values, header)
     rows = []
     for number, row in enumerate(values[header_index + 1:], header_index + 2):
         if not any(value not in (None, '') for value in row):
@@ -75,21 +131,7 @@ def _load_rows(path):
                 except ValueError:
                     dry = None
             dry = float(dry) if _number(dry) else None
-            if fields['time'] is not None:
-                stamp = row[fields['time']]
-                if isinstance(stamp, date) and not isinstance(stamp, datetime):
-                    stamp = datetime.combine(stamp, datetime.min.time())
-                if isinstance(stamp, str):
-                    stamp = datetime.fromisoformat(stamp)
-                if not isinstance(stamp, datetime):
-                    raise ValueError('无效日期时间')
-            else:
-                month, day, hour = (row[fields[key]] for key in ('month', 'day', 'hour'))
-                if is_csv:
-                    month, day, hour = float(month), float(day), float(hour)
-                if not all(_number(x) and int(x) == x for x in (month, day, hour)):
-                    raise ValueError('无效月/日/时')
-                stamp = datetime(2026, int(month), int(day), int(hour))
+            stamp = load_timestamp(row, fields, display_year)
         except (ValueError, TypeError, IndexError) as exc:
             raise ValueError(f'冷负荷表第{number}行输入无效：{exc}') from exc
         rows.append((number, stamp, float(cooling), float(wet), dry))

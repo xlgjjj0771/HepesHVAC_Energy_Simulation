@@ -9,6 +9,9 @@ from zipfile import BadZipFile
 from openpyxl import Workbook, load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
+from app.services import engine_adapter  # noqa: F401
+from engine.io.load_generate import legacy_display_year, load_timestamp
+
 # 与生成器"负荷分析表"前 7 列一致；热负荷无计算模型，单元格留空。
 HEADERS = ("月(Month)", "日(Day)", "时(Hour)", "冷负荷(kW)(CoolingLoad)",
            "热负荷(kW)(HeatingLoad)", "逐时干球温度(℃)(DryBulb)",
@@ -122,9 +125,25 @@ def csv_to_xlsx(source, target):
     """转换为引擎可读的 Excel，保留数值和时间文本。"""
     book = Workbook(write_only=True)
     sheet = book.create_sheet("Sheet")
-    with Path(source).open("r", encoding="utf-8-sig", newline="") as stream:
-        for row in csv.reader(stream):
-            sheet.append([_to_number(value) for value in row])
+    values = _read_rows(Path(source))
+    header = _find_header(values)
+    # Import may rename the file. Preserve its resolved calendar in the
+    # internal Excel copy, without changing the user-facing CSV template.
+    if (header is not None and header[1]['time'] is None and
+            legacy_display_year(source, values, header) != legacy_display_year(target, values, header)):
+        index, fields = header
+        year = legacy_display_year(source, values, header)
+        width = max(map(len, values))
+        for i, row in enumerate(values):
+            row = list(row) + [None] * (width - len(row))
+            if i == index:
+                row.append('时间')
+            elif i > index and any(v not in (None, '') for v in row):
+                row.append(load_timestamp(row, fields, year))
+            sheet.append(row)
+    else:
+        for row in values:
+            sheet.append(row)
     book.save(target)
 
 
@@ -141,6 +160,7 @@ def _records(path):
     if header is None:
         raise LoadError("冷负荷表需要时间（或月/日/时）、冷负荷、湿球温度表头")
     index, fields = header
+    display_year = legacy_display_year(path, values, header)
     required = ["cooling", "wet"]
     required.extend(("time",) if fields["time"] is not None else ("month", "day", "hour"))
     last_required = max(fields[key] for key in required)
@@ -158,7 +178,7 @@ def _records(path):
             raise LoadError(f"第{number}行湿球温度无效：须为 -50～60℃")
         dry_column = fields["dry"]
         dry = row[dry_column] if dry_column is not None and dry_column < len(row) else None
-        records.append((number, _stamp(row, fields, number), float(cooling), float(wet),
+        records.append((number, _stamp(row, fields, number, display_year), float(cooling), float(wet),
                         float(dry) if _number(dry) else None))
     if not records:
         raise LoadError("冷负荷表没有数据行")
@@ -291,20 +311,10 @@ def _find_header(values):
     return None
 
 
-def _stamp(row, fields, number):
+def _stamp(row, fields, number, display_year):
     try:
-        if fields["time"] is not None:
-            value = row[fields["time"]]
-            if isinstance(value, datetime):
-                return value
-            if isinstance(value, date):
-                return datetime.combine(value, datetime.min.time())
-            return datetime.fromisoformat(str(value).strip())
-        month, day, hour = (row[fields[key]] for key in ("month", "day", "hour"))
-        if not all(_number(value) and int(value) == value for value in (month, day, hour)):
-            raise ValueError
-        return datetime(2026, int(month), int(day), int(hour))
-    except (TypeError, ValueError) as exc:
+        return load_timestamp(row, fields, display_year)
+    except (TypeError, ValueError, IndexError) as exc:
         raise LoadError(f"第{number}行时间无效") from exc
 
 

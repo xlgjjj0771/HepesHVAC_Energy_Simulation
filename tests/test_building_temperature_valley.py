@@ -102,7 +102,7 @@ def test_real_entry_new_anchors_and_cache(tmp_path):
     modes=("M0","M1","M2","M3","M4")
     result=engine_adapter.calculate(root,modes,optimizer="grid")
     assert all(row["status"]=="complete" for row in result["comparison"]), result["comparison"]
-    assert RESULT_CACHE_SCHEMA == 14
+    assert RESULT_CACHE_SCHEMA == 15
     for mode in modes:
         d=json.loads((root/"output"/mode/"dispatch_result.json").read_text(encoding="utf-8"))
         assert d["effective_valley_load_kw"]==300.

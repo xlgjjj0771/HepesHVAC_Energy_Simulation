@@ -869,14 +869,17 @@ def test_generated_load_is_valid_and_auditable(app, tmp_path):
 
     from app.services import load_service
 
+    year = date.today().year
+    assert load_service.catalog()["year"] == year
     target = tmp_path / "工程"
     shutil.copytree(EXAMPLE, target, ignore=shutil.ignore_patterns("output"))
     load_dir = target / "input" / "Cooling Load"
     short, summary, stats, params = load_service.generate(
         load_dir, province="广西", city="南宁", building="展览会场",
-        indoor_t=26, indoor_rh=50, peak_kw=750, start_date=date(2026, 6, 18),
-        end_date=date(2026, 6, 20), operating_start=9, operating_end=18)
+        indoor_t=26, indoor_rh=50, peak_kw=750, start_date=date(year, 6, 18),
+        end_date=date(year, 6, 20), operating_start=9, operating_end=18)
     assert stats["rows"] == 72 and stats["gaps"] == 0
+    assert load_service._records(short)[0][1].year == year
     assert 0 < summary["含开机增项的区间峰值(kW)"] <= 750.01
     assert params["operating_start"] == 9
 
@@ -900,15 +903,16 @@ def test_generated_load_is_valid_and_auditable(app, tmp_path):
 
     full, _, full_stats, _ = load_service.generate(
         load_dir, province="广西", city="南宁", building="展览会场",
-        indoor_t=26, indoor_rh=50, peak_kw=750, start_date=date(2026, 1, 1),
-        end_date=date(2026, 12, 31))
-    assert full_stats["rows"] == 8760 and full_stats["gaps"] == 0
+        indoor_t=26, indoor_rh=50, peak_kw=750, start_date=date(year, 1, 1),
+        end_date=date(year, 12, 31))
+    expected_hours = (date(year + 1, 1, 1) - date(year, 1, 1)).days * 24
+    assert full_stats["rows"] == expected_hours and full_stats["gaps"] == 0
     project["load"] = {"source": "generated", "file": full.name,
                        "generated_at": "", "active": True}
     project_store.save(project, target)
     audit_export.export(project, target)
     summary_full = engine_adapter.summarize(engine_adapter.audit(target))
-    assert summary_full["load_rows"] == 8760
+    assert summary_full["load_rows"] == expected_hours
     assert summary_full["load_discontinuities"] == []
 
 
@@ -1013,6 +1017,7 @@ def test_generate_load_confirm_and_cancel(app, tmp_path, monkeypatch):
     from app.services import load_service
     from app.ui import main_window as mw
 
+    year = date.today().year
     target = tmp_path / "工程"
     shutil.copytree(EXAMPLE, target, ignore=shutil.ignore_patterns("output"))
     window = MainWindow(str(target))
@@ -1021,8 +1026,8 @@ def test_generate_load_confirm_and_cancel(app, tmp_path, monkeypatch):
     def generate(directory, peak_kw):
         return load_service.generate(
             directory, province="广西", city="南宁", building="展览会场",
-            indoor_t=26, indoor_rh=50, peak_kw=peak_kw, start_date=date(2026, 6, 18),
-            end_date=date(2026, 6, 20), operating_start=9, operating_end=18)
+            indoor_t=26, indoor_rh=50, peak_kw=peak_kw, start_date=date(year, 6, 18),
+            end_date=date(year, 6, 20), operating_start=9, operating_end=18)
 
     class FakeGeneratorDialog:
         peak_kw = 750
@@ -1048,13 +1053,14 @@ def test_generate_load_confirm_and_cancel(app, tmp_path, monkeypatch):
 
     before = dict(window.project["load"])
     window._generate_load()
-    assert not list(load_dir.glob("测试负荷_20260618-20260620*.csv"))
+    assert not list(load_dir.glob(f"测试负荷_{year}0618-{year}0620*.csv"))
     assert window.project["load"] == before
 
     FakeResultDialog.answer = QDialog.DialogCode.Accepted
     saved_before = project_store.open_project(target)
     window._generate_load()
     path = load_dir / window.project["load"]["file"]
+    assert path.name.startswith(f"测试负荷_{year}0618-{year}0620")
     original = path.read_bytes()
     assert "数据源：测试负荷生成" in window.load_preview.summary_label.text()
     assert window.dirty
